@@ -11,7 +11,7 @@ import ItemVisual from "../../components/items/ItemVisual";
 import { CATEGORIES, LOCATIONS } from "../../data/constants";
 import { formatDisplayDate } from "../../utils/format";
 
-export default function BrowseItems({ items, onOpenItem }) {
+export default function BrowseItems({ items, categories = CATEGORIES, locations = LOCATIONS, onOpenItem }) {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("");
   const [location, setLocation] = useState("");
@@ -103,7 +103,7 @@ export default function BrowseItems({ items, onOpenItem }) {
           />
           <Field
             label="Campus location"
-            options={LOCATIONS}
+            options={locations}
             placeholder="All locations"
             value={location}
             onChange={(e) => {
@@ -169,7 +169,7 @@ export default function BrowseItems({ items, onOpenItem }) {
             >
               <SlidersHorizontal size={12} /> All categories
             </button>
-            {CATEGORIES.map((cat) => (
+            {categories.map((cat) => (
               <button
                 key={cat}
                 className={`chip ${category === cat ? "active" : ""}`}

@@ -8,7 +8,15 @@ import { CATEGORIES, LOCATIONS } from "../../data/constants";
 import { ALLOWED_PHOTO_TYPES, MAX_PHOTO_BYTES } from "../../api/contract";
 import { computeMatchScore, getTodayIsoDate } from "../../utils/format";
 
-export default function ReportForm({ kind = "lost", items, onCancel, onSubmit, onOpenItem }) {
+export default function ReportForm({
+  kind = "lost",
+  items,
+  categories = CATEGORIES,
+  locations = LOCATIONS,
+  onCancel,
+  onSubmit,
+  onOpenItem,
+}) {
   const isLost = kind === "lost";
   const today = getTodayIsoDate();
   const [title, setTitle] = useState("");
@@ -113,7 +121,7 @@ export default function ReportForm({ kind = "lost", items, onCancel, onSubmit, o
           />
 
           <div className="form-grid">
-            <Field label="Category" required options={CATEGORIES} value={category} onChange={(e) => setCategory(e.target.value)} />
+            <Field label="Category" required options={categories} value={category} onChange={(e) => setCategory(e.target.value)} />
             <Field
               label={`Date ${kind}`}
               required
@@ -130,7 +138,7 @@ export default function ReportForm({ kind = "lost", items, onCancel, onSubmit, o
           <Field
             label="Campus location"
             required
-            options={LOCATIONS}
+            options={locations}
             placeholder="Where was it last seen / found?"
             value={location}
             onChange={(e) => setLocation(e.target.value)}

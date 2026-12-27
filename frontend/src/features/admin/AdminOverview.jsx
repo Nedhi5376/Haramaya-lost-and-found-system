@@ -30,6 +30,8 @@ export default function AdminOverview({
   items = [],
   reports = [],
   monthlyStats = [],
+  categories = CATEGORIES,
+  locations = LOCATIONS,
   onNavigate,
 }) {
   const maxVal = Math.max(...monthlyStats.map((m) => m.reported), 1);
@@ -44,7 +46,7 @@ export default function AdminOverview({
   const verifiedItems = items.filter((item) => VERIFIED_ITEM_STATUSES.includes(item.status));
   const returnedItems = items.filter((item) => item.status === "Returned").length;
 
-  const categoryCounts = CATEGORIES.map((cat) => ({
+  const categoryCounts = categories.map((cat) => ({
     cat,
     count: items.filter((i) => i.category === cat).length,
   })).sort((a, b) => b.count - a.count);
@@ -84,7 +86,7 @@ export default function AdminOverview({
   ];
   const statusTotal = statusDistribution.reduce((sum, status) => sum + status.count, 0);
 
-  const locationCounts = LOCATIONS.map((location) => ({
+  const locationCounts = locations.map((location) => ({
     location,
     lost: reports.filter((report) => report.type === "Lost" && report.location === location).length,
     found: verifiedItems.filter((item) => item.location === location).length,

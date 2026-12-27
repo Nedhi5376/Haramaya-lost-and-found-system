@@ -23,6 +23,7 @@ import HandoverForm from "../features/officer/HandoverForm";
 import ReturnReceipt from "../features/officer/ReturnReceipt";
 import AdminOverview from "../features/admin/AdminOverview";
 import ManageUsers from "../features/admin/ManageUsers";
+import ManageReferenceData from "../features/admin/ManageReferenceData";
 import AuditLog from "../features/admin/AuditLog";
 
 function WorkspaceApp() {
@@ -55,6 +56,26 @@ function WorkspaceApp() {
   const userClaims = useMemo(
     () => (activeUser ? store.claims.filter((c) => c.claimantId === activeUser.id) : []),
     [store.claims, activeUser]
+  );
+
+  const activeCategoryNames = useMemo(
+    () => (store.categories || []).filter((c) => c.isActive).map((c) => c.name),
+    [store.categories]
+  );
+
+  const activeLocationNames = useMemo(
+    () => (store.locations || []).filter((l) => l.isActive).map((l) => l.name),
+    [store.locations]
+  );
+
+  const allCategoryNames = useMemo(
+    () => (store.categories || []).map((c) => c.name),
+    [store.categories]
+  );
+
+  const allLocationNames = useMemo(
+    () => (store.locations || []).map((l) => l.name),
+    [store.locations]
   );
 
   const counts = useMemo(
@@ -182,7 +203,14 @@ function WorkspaceApp() {
           />
         );
       case "browse":
-        return <BrowseItems items={store.items} onOpenItem={openItem} />;
+        return (
+          <BrowseItems
+            items={store.items}
+            categories={activeCategoryNames}
+            locations={activeLocationNames}
+            onOpenItem={openItem}
+          />
+        );
       case "details":
         return <ItemDetails item={selectedItem} onBack={() => navigate("browse")} onClaim={() => navigate("claim")} />;
       case "claim":
@@ -215,6 +243,8 @@ function WorkspaceApp() {
             key={page}
             kind={page}
             items={store.items}
+            categories={activeCategoryNames}
+            locations={activeLocationNames}
             onCancel={() => navigate("home")}
             onOpenItem={openItem}
             onSubmit={(payload) => {
@@ -236,6 +266,8 @@ function WorkspaceApp() {
         return (
           <MyReports
             reports={userReports}
+            categories={activeCategoryNames}
+            locations={activeLocationNames}
             onNavigate={navigate}
             onEditReport={(reportId, payload) => {
               const result = store.updateReport(reportId, payload, activeUser.id, activeUser.name);
@@ -368,6 +400,8 @@ function WorkspaceApp() {
             items={store.items}
             reports={store.reports}
             monthlyStats={store.monthlyStats}
+            categories={allCategoryNames}
+            locations={allLocationNames}
             onNavigate={navigate}
           />
         );
@@ -383,6 +417,45 @@ function WorkspaceApp() {
             onUpdateUser={(userId, patch) => {
               store.updateUser(userId, patch, activeUser.name);
               pushToast({ title: `Updated ${userId}`, description: "Saved & written to audit log.", tone: "info", duration: 2200 });
+            }}
+          />
+        );
+      case "reference":
+        return (
+          <ManageReferenceData
+            categories={store.categories}
+            locations={store.locations}
+            items={store.items}
+            reports={store.reports}
+            onAddCategory={(name) => {
+              const res = store.addCategory(name, activeUser.name);
+              if (res.success) pushToast({ title: "Category added", description: `Created "${res.entry.name}".` });
+              return res;
+            }}
+            onUpdateCategory={(id, patch) => {
+              const res = store.updateCategory(id, patch, activeUser.name);
+              if (res.success) pushToast({ title: "Category updated", description: "Saved & written to audit log.", tone: "info" });
+              return res;
+            }}
+            onDeleteCategory={(id) => {
+              const res = store.deleteCategory(id, activeUser.name);
+              if (res.success) pushToast({ title: "Category deleted", tone: "info" });
+              return res;
+            }}
+            onAddLocation={(name) => {
+              const res = store.addLocation(name, activeUser.name);
+              if (res.success) pushToast({ title: "Location added", description: `Created "${res.entry.name}".` });
+              return res;
+            }}
+            onUpdateLocation={(id, patch) => {
+              const res = store.updateLocation(id, patch, activeUser.name);
+              if (res.success) pushToast({ title: "Location updated", description: "Saved & written to audit log.", tone: "info" });
+              return res;
+            }}
+            onDeleteLocation={(id) => {
+              const res = store.deleteLocation(id, activeUser.name);
+              if (res.success) pushToast({ title: "Location deleted", tone: "info" });
+              return res;
             }}
           />
         );

@@ -10,7 +10,14 @@ import { KeyValueList } from "../../components/ui/Card";
 import { formatDisplayDate } from "../../utils/format";
 import { CATEGORIES, LOCATIONS } from "../../data/constants";
 
-export default function MyReports({ reports, onNavigate, onEditReport, onCancelReport }) {
+export default function MyReports({
+  reports,
+  categories = CATEGORIES,
+  locations = LOCATIONS,
+  onNavigate,
+  onEditReport,
+  onCancelReport,
+}) {
   const [typeFilter, setTypeFilter] = useState("All");
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState(null);
@@ -174,7 +181,11 @@ export default function MyReports({ reports, onNavigate, onEditReport, onCancelR
               <Field
                 label="Category"
                 required
-                options={CATEGORIES}
+                options={
+                  draft.category && !categories.includes(draft.category)
+                    ? [draft.category, ...categories]
+                    : categories
+                }
                 value={draft.category}
                 onChange={(e) => setDraft({ ...draft, category: e.target.value })}
               />
@@ -190,7 +201,11 @@ export default function MyReports({ reports, onNavigate, onEditReport, onCancelR
             <Field
               label="Campus location"
               required
-              options={LOCATIONS}
+              options={
+                draft.location && !locations.includes(draft.location)
+                  ? [draft.location, ...locations]
+                  : locations
+              }
               value={draft.location}
               onChange={(e) => setDraft({ ...draft, location: e.target.value })}
             />
