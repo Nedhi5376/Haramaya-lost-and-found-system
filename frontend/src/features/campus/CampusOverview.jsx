@@ -22,7 +22,7 @@ export default function CampusOverview({ userId, userName, items, reports, claim
   const myReportIds = new Set(myReports.map((r) => r.id));
   const myClaims = claims.filter((c) => c.claimantId === userId);
   const openClaims = myClaims.filter((c) => c.status !== "Returned" && c.status !== "Rejected").length;
-  const recovered = myReports.filter((r) => r.status === "Returned").length;
+  const recovered = myReports.filter((r) => ["Resolved", "Returned"].includes(r.status)).length;
   const availableItems = items.filter((i) => i.status === "Available");
   const activeMatchCount = matches.filter(
     (m) => myReportIds.has(m.lostReportId) && (m.status === "Possible match" || m.status === "Linked")
