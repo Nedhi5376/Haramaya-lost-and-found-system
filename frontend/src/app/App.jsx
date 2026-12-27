@@ -392,10 +392,12 @@ function WorkspaceApp() {
       case "returned":
         return <ReturnReceipt receipt={lastReceipt || store.receipts[0]} onBack={() => navigate("officer")} />;
 
+      case "summary":
       /* Administrator */
       case "admin":
         return (
           <AdminOverview
+            roleId={activeRole}
             audit={store.audit}
             items={store.items}
             reports={store.reports}

@@ -1,3 +1,4 @@
+import { useMemo, useState } from "react";
 import {
   ArrowRight,
   CheckCircle2,
@@ -8,9 +9,11 @@ import {
   PackageCheck,
   TrendingUp,
   Users,
+  X,
 } from "lucide-react";
 import StatCard from "../../components/ui/StatCard";
 import Card, { CardHeader } from "../../components/ui/Card";
+import Field from "../../components/ui/Field";
 import Badge from "../../components/ui/Badge";
 import Button from "../../components/ui/Button";
 import Table from "../../components/ui/Table";
@@ -26,6 +29,7 @@ function getAgeInDays(date) {
 }
 
 export default function AdminOverview({
+  roleId = "admin",
   audit = [],
   items = [],
   reports = [],
@@ -34,21 +38,45 @@ export default function AdminOverview({
   locations = LOCATIONS,
   onNavigate,
 }) {
+  const isAdmin = roleId !== "officer";
+  const [startDate, setStartDate] = useState("");
+  const [endDate, setEndDate] = useState("");
+  const hasDateFilter = Boolean(startDate || endDate);
+  const hasValidDateRange = !startDate || !endDate || startDate <= endDate;
+
+  const filteredItems = useMemo(() => {
+    if (!hasValidDateRange) return [];
+    return items
+      .filter((item) => !startDate || (item.date && item.date >= startDate))
+      .filter((item) => !endDate || (item.date && item.date <= endDate));
+  }, [items, startDate, endDate, hasValidDateRange]);
+
+  const filteredReports = useMemo(() => {
+    if (!hasValidDateRange) return [];
+    return reports
+      .filter((report) => !startDate || (report.date && report.date >= startDate))
+      .filter((report) => !endDate || (report.date && report.date <= endDate));
+  }, [reports, startDate, endDate, hasValidDateRange]);
+
   const maxVal = Math.max(...monthlyStats.map((m) => m.reported), 1);
   const totalReportedInPeriod = monthlyStats.reduce((sum, month) => sum + month.reported, 0);
   const totalReturnedInPeriod = monthlyStats.reduce((sum, month) => sum + month.returned, 0);
-  const recoveryRate = totalReportedInPeriod
-    ? Math.round((totalReturnedInPeriod / totalReportedInPeriod) * 100)
-    : 0;
-  const pendingVerification = items.filter((item) =>
+  const pendingVerification = filteredItems.filter((item) =>
     ["Pending Verification", "Awaiting intake"].includes(item.status)
   ).length;
-  const verifiedItems = items.filter((item) => VERIFIED_ITEM_STATUSES.includes(item.status));
-  const returnedItems = items.filter((item) => item.status === "Returned").length;
+  const verifiedItems = filteredItems.filter((item) => VERIFIED_ITEM_STATUSES.includes(item.status));
+  const returnedItems = filteredItems.filter((item) => item.status === "Returned").length;
+  const recoveryRate = hasDateFilter
+    ? verifiedItems.length
+      ? Math.round((returnedItems / verifiedItems.length) * 100)
+      : 0
+    : totalReportedInPeriod
+    ? Math.round((totalReturnedInPeriod / totalReportedInPeriod) * 100)
+    : 0;
 
   const categoryCounts = categories.map((cat) => ({
     cat,
-    count: items.filter((i) => i.category === cat).length,
+    count: filteredItems.filter((i) => i.category === cat).length,
   })).sort((a, b) => b.count - a.count);
   const maxCat = Math.max(...categoryCounts.map((c) => c.count), 1);
 
@@ -62,13 +90,13 @@ export default function AdminOverview({
     {
       key: "available",
       label: "Available",
-      count: items.filter((item) => item.status === "Available").length,
+      count: filteredItems.filter((item) => item.status === "Available").length,
       color: "var(--status-success-dot)",
     },
     {
       key: "claimed",
       label: "Claimed / pickup",
-      count: items.filter((item) => ["Claimed", "Ready for pickup"].includes(item.status)).length,
+      count: filteredItems.filter((item) => ["Claimed", "Ready for pickup"].includes(item.status)).length,
       color: "var(--status-info-dot)",
     },
     {
@@ -80,7 +108,7 @@ export default function AdminOverview({
     {
       key: "rejected",
       label: "Rejected",
-      count: items.filter((item) => item.status === "Rejected").length,
+      count: filteredItems.filter((item) => item.status === "Rejected").length,
       color: "var(--status-danger-dot)",
     },
   ];
@@ -88,9 +116,9 @@ export default function AdminOverview({
 
   const locationCounts = locations.map((location) => ({
     location,
-    lost: reports.filter((report) => report.type === "Lost" && report.location === location).length,
+    lost: filteredReports.filter((report) => report.type === "Lost" && report.location === location).length,
     found: verifiedItems.filter((item) => item.location === location).length,
-    returned: items.filter((item) => item.location === location && item.status === "Returned").length,
+    returned: filteredItems.filter((item) => item.location === location && item.status === "Returned").length,
   }))
     .filter((entry) => entry.lost + entry.found > 0)
     .sort((a, b) => b.lost + b.found - (a.lost + a.found));
@@ -99,7 +127,7 @@ export default function AdminOverview({
     1
   );
 
-  const agingItems = items
+  const agingItems = filteredItems
     .filter((item) => item.status === "Available" && item.date)
     .map((item) => ({ ...item, ageInDays: getAgeInDays(item.date) }))
     .filter((item) => item.ageInDays !== null)
@@ -127,24 +155,77 @@ export default function AdminOverview({
     <div className="stack-lg admin-dashboard">
       <div className="page-header">
         <div className="page-header-copy">
-          <h1>Administration dashboard</h1>
-          <p>System health, inventory verification, recovery performance, location activity, and audit history.</p>
+          <h1>{isAdmin ? "Administration dashboard" : "Summary reports"}</h1>
+          <p>
+            {isAdmin
+              ? "System health, inventory verification, recovery performance, location activity, and audit history."
+              : "Operational summary of lost reports, verified found items, recovery rate, and unclaimed aging."}
+          </p>
         </div>
-        <div className="row">
-          <Button variant="secondary" onClick={() => onNavigate("audit")}>
-            <History size={15} /> Audit log
-          </Button>
-          <Button variant="primary" onClick={() => onNavigate("users")}>
-            <Users size={15} /> Manage users
-          </Button>
-        </div>
+        {isAdmin && (
+          <div className="row">
+            <Button variant="secondary" onClick={() => onNavigate("audit")}>
+              <History size={15} /> Audit log
+            </Button>
+            <Button variant="primary" onClick={() => onNavigate("users")}>
+              <Users size={15} /> Manage users
+            </Button>
+          </div>
+        )}
       </div>
 
+      <Card>
+        <div className="filter-bar">
+          <Field
+            label="Start date"
+            type="date"
+            value={startDate}
+            max={endDate || undefined}
+            onChange={(e) => setStartDate(e.target.value)}
+          />
+          <Field
+            label="End date"
+            type="date"
+            value={endDate}
+            min={startDate || undefined}
+            onChange={(e) => setEndDate(e.target.value)}
+          />
+          <Button
+            variant="secondary"
+            disabled={!hasDateFilter}
+            onClick={() => {
+              setStartDate("");
+              setEndDate("");
+            }}
+            style={{ height: 40 }}
+          >
+            <X size={15} /> Clear dates
+          </Button>
+        </div>
+        {!hasValidDateRange && (
+          <div className="callout warn" role="alert" style={{ marginTop: 10 }}>
+            Start date must be on or before end date.
+          </div>
+        )}
+      </Card>
+
       <div className="grid-stats admin-stats">
-        <StatCard label="Total reports" value={reports.length} hint="Lost and found submissions" icon={FileText} tone="emerald" />
+        <StatCard
+          label="Total reports"
+          value={filteredReports.length}
+          hint={hasDateFilter ? "In selected date range" : "Lost and found submissions"}
+          icon={FileText}
+          tone="emerald"
+        />
         <StatCard label="Verified found" value={verifiedItems.length} hint="Items cleared for custody" icon={PackageCheck} tone="info" />
         <StatCard label="Items returned" value={returnedItems} hint="Successfully handed over" icon={CheckCircle2} tone="success" />
-        <StatCard label="Recovery rate" value={`${recoveryRate}%`} hint="Across recorded months" icon={TrendingUp} tone="gold" />
+        <StatCard
+          label="Recovery rate"
+          value={`${recoveryRate}%`}
+          hint={hasDateFilter ? "Returned / verified found" : "Across recorded months"}
+          icon={TrendingUp}
+          tone="gold"
+        />
         <StatCard label="Awaiting verification" value={pendingVerification} hint="Officer intake queue" icon={ClipboardCheck} tone="gold" />
       </div>
 
@@ -376,19 +457,21 @@ export default function AdminOverview({
         )}
       </Card>
 
-      <Card pad="none">
-        <CardHeader
-          bordered
-          title="Recent audit activity"
-          subtitle="Latest recorded user, desk, and security events"
-          action={
-            <Button variant="ghost" size="sm" onClick={() => onNavigate("audit")}>
-              View full log <ArrowRight size={14} />
-            </Button>
-          }
-        />
-        <Table columns={columns} rows={audit.slice(0, 5)} onRowClick={() => onNavigate("audit")} />
-      </Card>
+      {isAdmin && (
+        <Card pad="none">
+          <CardHeader
+            bordered
+            title="Recent audit activity"
+            subtitle="Latest recorded user, desk, and security events"
+            action={
+              <Button variant="ghost" size="sm" onClick={() => onNavigate("audit")}>
+                View full log <ArrowRight size={14} />
+              </Button>
+            }
+          />
+          <Table columns={columns} rows={audit.slice(0, 5)} onRowClick={() => onNavigate("audit")} />
+        </Card>
+      )}
     </div>
   );
 }
