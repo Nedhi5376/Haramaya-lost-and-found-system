@@ -11,6 +11,7 @@ import {
   PackageCheck,
   Users,
   History,
+  Tags,
 } from "lucide-react";
 
 export function getRoleMenu(roleId, counts = {}) {
@@ -27,6 +28,7 @@ export function getRoleMenu(roleId, counts = {}) {
     return [
       { id: "admin", label: "Admin Overview", icon: LayoutDashboard },
       { id: "users", label: "Manage Users", icon: Users, count: counts.userCount },
+      { id: "reference", label: "Categories & Locations", icon: Tags },
       { id: "audit", label: "Audit Log", icon: History },
     ];
   }
@@ -58,5 +60,6 @@ export const PAGE_ROLE_MAP = {
   returned: "officer",
   admin: "admin",
   users: "admin",
+  reference: "admin",
   audit: "admin",
 };

@@ -26,6 +26,7 @@ export const PERMISSIONS = {
 
   VIEW_ADMIN_OVERVIEW: "admin:overview",
   MANAGE_USERS: "admin:users",
+  MANAGE_REF_DATA: "admin:ref_data",
   VIEW_AUDIT_LOG: "admin:audit",
   EXPORT_AUDIT: "admin:export_audit",
 };
@@ -48,6 +49,7 @@ export const ROLE_PERMISSIONS = {
   [ROLES.ADMIN]: [
     PERMISSIONS.VIEW_ADMIN_OVERVIEW,
     PERMISSIONS.MANAGE_USERS,
+    PERMISSIONS.MANAGE_REF_DATA,
     PERMISSIONS.VIEW_AUDIT_LOG,
     PERMISSIONS.EXPORT_AUDIT,
   ],
@@ -73,6 +75,7 @@ export const PAGE_PERMISSIONS = {
 
   admin: PERMISSIONS.VIEW_ADMIN_OVERVIEW,
   users: PERMISSIONS.MANAGE_USERS,
+  reference: PERMISSIONS.MANAGE_REF_DATA,
   audit: PERMISSIONS.VIEW_AUDIT_LOG,
 };
 
