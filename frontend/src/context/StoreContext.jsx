@@ -530,57 +530,114 @@ export function StoreProvider({ children }) {
     [state.matches, state.reports, state.items]
   );
 
-  const decideClaim = useCallback((claimId, decision, note, pickupInstructions, officerName = "Nadhi Jamel") => {
-    setState((prev) => {
-      const target = prev.claims.find((c) => c.id === claimId);
-      if (!target) return prev;
-      const nextStatus =
-        decision === "approve"
-          ? "Ready for pickup"
-          : decision === "reject"
-          ? "Rejected"
-          : "More evidence needed";
-      const label =
-        decision === "approve" ? "approved" : decision === "reject" ? "rejected" : "evidence requested";
+  const decideClaim = useCallback(
+    (claimId, decision, note, pickupInstructions, officerName = "Nadhi Jamel") => {
+      const target = state.claims.find((c) => c.id === claimId);
+      if (!target) return { success: false, message: "Claim not found." };
+      if (target.status === "Returned") {
+        return { success: false, message: "Returned claims cannot be modified." };
+      }
 
-      return {
-        ...prev,
-        claims: prev.claims.map((c) =>
-          c.id === claimId
-            ? {
-                ...c,
-                status: nextStatus,
-                decisionNote: note,
-                pickupInstructions: pickupInstructions || c.pickupInstructions,
-              }
-            : c
-        ),
-        items:
+      const trimmedNote = (note || "").trim();
+      if (decision === "reject" && !trimmedNote) {
+        return { success: false, message: "Rejection reason is required." };
+      }
+
+      const autoRejectReason = "Approved for another verified claimant.";
+      const pendingSiblingIds =
+        decision === "approve"
+          ? state.claims
+              .filter(
+                (c) =>
+                  c.id !== claimId &&
+                  c.itemId === target.itemId &&
+                  ["Pending", "Under review", "More evidence needed"].includes(c.status)
+              )
+              .map((c) => c.id)
+          : [];
+      const autoRejectedCount = pendingSiblingIds.length;
+
+      setState((prev) => {
+        const current = prev.claims.find((c) => c.id === claimId);
+        if (!current || current.status === "Returned") return prev;
+
+        const nextStatus =
           decision === "approve"
-            ? prev.items.map((it) => (it.id === target.itemId ? { ...it, status: "Ready for pickup" } : it))
-            : prev.items,
-        audit: [
+            ? "Ready for pickup"
+            : decision === "reject"
+            ? "Rejected"
+            : "More evidence needed";
+        const label =
+          decision === "approve" ? "approved" : decision === "reject" ? "rejected" : "evidence requested";
+        const siblingSet = new Set(pendingSiblingIds);
+
+        const nextAudit = [
           createAuditEntry(prev.audit, {
             category: "Claim",
             action: `Claim ${label} · ${claimId}`,
             actor: officerName,
             target: claimId,
-            details: note || `Decision updated for ${target.itemTitle}.`,
+            details:
+              decision === "approve" && autoRejectedCount > 0
+                ? `${trimmedNote || `Approved for ${current.itemTitle}.`} Auto-rejected ${autoRejectedCount} other pending claim(s): ${pendingSiblingIds.join(", ")}.`
+                : trimmedNote || `Decision updated for ${current.itemTitle}.`,
           }),
           ...prev.audit,
-        ],
-        notifications: [
+        ];
+
+        const nextNotifications = [
           createNotification(prev.notifications, {
             role: "campus",
             title: `Claim ${claimId}: ${nextStatus}`,
-            message: `${target.itemTitle} — ${note || "Check your claims page for details."}`,
+            message: `${current.itemTitle} — ${trimmedNote || "Check your claims page for details."}`,
             targetPage: "claims",
           }),
+          ...(decision === "approve" && autoRejectedCount > 0
+            ? [
+                createNotification(prev.notifications, {
+                  role: "campus",
+                  title: `${autoRejectedCount} competing claim(s) rejected`,
+                  message: `${current.itemTitle} — ${autoRejectReason}`,
+                  targetPage: "claims",
+                }),
+              ]
+            : []),
           ...prev.notifications,
-        ],
-      };
-    });
-  }, []);
+        ];
+
+        return {
+          ...prev,
+          claims: prev.claims.map((c) => {
+            if (c.id === claimId) {
+              return {
+                ...c,
+                status: nextStatus,
+                decisionNote: trimmedNote,
+                pickupInstructions: pickupInstructions || c.pickupInstructions,
+              };
+            }
+            if (siblingSet.has(c.id)) {
+              return {
+                ...c,
+                status: "Rejected",
+                decisionNote: autoRejectReason,
+              };
+            }
+            return c;
+          }),
+          items:
+            decision === "approve"
+              ? prev.items.map((it) => (it.id === current.itemId ? { ...it, status: "Ready for pickup" } : it))
+              : prev.items,
+          audit: nextAudit,
+          notifications: nextNotifications,
+        };
+      });
+
+      return { success: true, autoRejectedCount };
+    },
+    [state.claims]
+  );
 
   const recordHandover = useCallback(
     (claimId, details, officerName = "Nadhi Jamel") => {

@@ -316,17 +316,25 @@ function WorkspaceApp() {
             items={store.items}
             initialId={taskId}
             onDecide={(claimId, decision, note, pickup) => {
-              store.decideClaim(claimId, decision, note, pickup, activeUser.name);
+              const result = store.decideClaim(claimId, decision, note, pickup, activeUser.name);
+              if (!result?.success) return result;
               if (decision === "approve") {
                 setTaskId(claimId);
                 navigate("handover");
-                pushToast({ title: `Claim ${claimId} approved`, description: "Ready to record pickup handover." });
+                pushToast({
+                  title: `Claim ${claimId} approved`,
+                  description:
+                    result.autoRejectedCount > 0
+                      ? `Ready for handover. ${result.autoRejectedCount} other pending claim(s) auto-rejected.`
+                      : "Ready to record pickup handover.",
+                });
               } else {
                 pushToast({
                   title: decision === "reject" ? `Claim ${claimId} rejected` : "More evidence requested",
                   tone: "info",
                 });
               }
+              return result;
             }}
           />
         );
