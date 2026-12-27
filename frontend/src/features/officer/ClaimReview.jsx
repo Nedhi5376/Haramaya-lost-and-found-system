@@ -21,6 +21,20 @@ export default function ClaimReview({ claims, items, initialId, onDecide }) {
   const [pickup, setPickup] = useState(
     current?.pickupInstructions || "Lost & Found Desk · Open 08:30–17:00 · Bring university ID"
   );
+  const [formError, setFormError] = useState("");
+
+  const handleDecision = (decision) => {
+    if (decision === "reject" && !note.trim()) {
+      setFormError("Rejection reason is required.");
+      return;
+    }
+    const result = onDecide(current.id, decision, note, pickup);
+    if (result?.success === false) {
+      setFormError(result.message);
+      return;
+    }
+    setFormError("");
+  };
 
   if (!current) {
     return (
@@ -49,6 +63,7 @@ export default function ClaimReview({ claims, items, initialId, onDecide }) {
                 setSelectedId(c.id);
                 setNote(c.decisionNote || "");
                 setPickup(c.pickupInstructions || "Lost & Found Desk · Bring university ID");
+                setFormError("");
               }}
             >
               <span className="mono">{c.id}</span> · {c.itemTitle}
@@ -94,12 +109,20 @@ export default function ClaimReview({ claims, items, initialId, onDecide }) {
       </div>
 
       <Card pad="lg">
+        {formError && (
+          <div className="callout warn" role="alert">
+            {formError}
+          </div>
+        )}
         <Field
           label="Decision note"
           as="textarea"
           required
           value={note}
-          onChange={(e) => setNote(e.target.value)}
+          onChange={(e) => {
+            setNote(e.target.value);
+            if (formError) setFormError("");
+          }}
           placeholder="Document why this claim is approved, rejected, or needs more proof..."
         />
         <Field
@@ -109,13 +132,13 @@ export default function ClaimReview({ claims, items, initialId, onDecide }) {
           placeholder="Desk location, hours, and ID requirement"
         />
         <div className="row" style={{ justifyContent: "flex-end" }}>
-          <Button variant="danger" onClick={() => onDecide(current.id, "reject", note, pickup)}>
+          <Button variant="danger" onClick={() => handleDecision("reject")}>
             <XCircle size={15} /> Reject claim
           </Button>
-          <Button variant="secondary" onClick={() => onDecide(current.id, "more_evidence", note, pickup)}>
+          <Button variant="secondary" onClick={() => handleDecision("more_evidence")}>
             <HelpCircle size={15} /> Request more evidence
           </Button>
-          <Button variant="primary" size="lg" onClick={() => onDecide(current.id, "approve", note, pickup)}>
+          <Button variant="primary" size="lg" onClick={() => handleDecision("approve")}>
             <CheckCircle2 size={16} /> Approve for pickup
           </Button>
         </div>

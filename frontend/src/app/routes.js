@@ -11,6 +11,8 @@ import {
   PackageCheck,
   Users,
   History,
+  Tags,
+  BarChart3,
 } from "lucide-react";
 
 export function getRoleMenu(roleId, counts = {}) {
@@ -21,12 +23,14 @@ export function getRoleMenu(roleId, counts = {}) {
       { id: "match", label: "Match Records", icon: GitCompare, count: counts.possibleMatches },
       { id: "review", label: "Review Claims", icon: UserCheck, count: counts.pendingClaims },
       { id: "handover", label: "Record Return", icon: PackageCheck, count: counts.readyPickup },
+      { id: "summary", label: "Summary Reports", icon: BarChart3 },
     ];
   }
   if (roleId === "admin") {
     return [
       { id: "admin", label: "Admin Overview", icon: LayoutDashboard },
       { id: "users", label: "Manage Users", icon: Users, count: counts.userCount },
+      { id: "reference", label: "Categories & Locations", icon: Tags },
       { id: "audit", label: "Audit Log", icon: History },
     ];
   }
@@ -56,7 +60,9 @@ export const PAGE_ROLE_MAP = {
   review: "officer",
   handover: "officer",
   returned: "officer",
+  summary: "officer",
   admin: "admin",
   users: "admin",
+  reference: "admin",
   audit: "admin",
 };

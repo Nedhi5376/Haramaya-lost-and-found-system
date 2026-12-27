@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { INITIAL_STATE } from "../data/mockData";
+import { CATEGORIES as DEFAULT_CATEGORIES, LOCATIONS as DEFAULT_LOCATIONS } from "../data/constants";
 import {
   computeMatchScore,
   formatNowTimestamp,
@@ -9,6 +10,23 @@ import {
 } from "../utils/format";
 
 const STORAGE_KEY = "hu-lost-found-state-v2";
+
+function buildDefaultRefEntries(names, prefix) {
+  return names.map((name, idx) => ({
+    id: `${prefix}-${String(idx + 1).padStart(3, "0")}`,
+    name,
+    isActive: true,
+  }));
+}
+
+const DEFAULT_CATEGORY_RECORDS = buildDefaultRefEntries(DEFAULT_CATEGORIES, "CAT");
+const DEFAULT_LOCATION_RECORDS = buildDefaultRefEntries(DEFAULT_LOCATIONS, "LOC");
+
+const SEED_STATE = {
+  ...INITIAL_STATE,
+  categories: DEFAULT_CATEGORY_RECORDS,
+  locations: DEFAULT_LOCATION_RECORDS,
+};
 
 function canModifyLostReport(report) {
   return report?.type === "Lost" && ["Open", "Searching"].includes(report.status);
@@ -50,7 +68,7 @@ function createMatchSuggestions(lostReports, foundItems, existingMatches) {
 function loadState() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return INITIAL_STATE;
+    if (!raw) return SEED_STATE;
     const parsed = JSON.parse(raw);
     const normalizeStatus = (status) => {
       if (status === "Possible match") return "Available";
@@ -59,13 +77,21 @@ function loadState() {
     };
     const items = Array.isArray(parsed.items)
       ? parsed.items.map((item) => ({ ...item, status: normalizeStatus(item.status) }))
-      : INITIAL_STATE.items;
+      : SEED_STATE.items;
     const reports = Array.isArray(parsed.reports)
       ? parsed.reports.map((report) => ({ ...report, status: normalizeStatus(report.status) }))
-      : INITIAL_STATE.reports;
-    return { ...INITIAL_STATE, ...parsed, items, reports };
+      : SEED_STATE.reports;
+    const categories =
+      Array.isArray(parsed.categories) && parsed.categories.length > 0
+        ? parsed.categories
+        : DEFAULT_CATEGORY_RECORDS;
+    const locations =
+      Array.isArray(parsed.locations) && parsed.locations.length > 0
+        ? parsed.locations
+        : DEFAULT_LOCATION_RECORDS;
+    return { ...SEED_STATE, ...parsed, items, reports, categories, locations };
   } catch {
-    return INITIAL_STATE;
+    return SEED_STATE;
   }
 }
 
@@ -109,7 +135,7 @@ export function StoreProvider({ children }) {
 
   const resetDemoData = useCallback(() => {
     localStorage.removeItem(STORAGE_KEY);
-    setState(INITIAL_STATE);
+    setState(SEED_STATE);
   }, []);
 
   const addReport = useCallback(
@@ -530,57 +556,114 @@ export function StoreProvider({ children }) {
     [state.matches, state.reports, state.items]
   );
 
-  const decideClaim = useCallback((claimId, decision, note, pickupInstructions, officerName = "Nadhi Jamel") => {
-    setState((prev) => {
-      const target = prev.claims.find((c) => c.id === claimId);
-      if (!target) return prev;
-      const nextStatus =
-        decision === "approve"
-          ? "Ready for pickup"
-          : decision === "reject"
-          ? "Rejected"
-          : "More evidence needed";
-      const label =
-        decision === "approve" ? "approved" : decision === "reject" ? "rejected" : "evidence requested";
+  const decideClaim = useCallback(
+    (claimId, decision, note, pickupInstructions, officerName = "Nadhi Jamel") => {
+      const target = state.claims.find((c) => c.id === claimId);
+      if (!target) return { success: false, message: "Claim not found." };
+      if (target.status === "Returned") {
+        return { success: false, message: "Returned claims cannot be modified." };
+      }
 
-      return {
-        ...prev,
-        claims: prev.claims.map((c) =>
-          c.id === claimId
-            ? {
-                ...c,
-                status: nextStatus,
-                decisionNote: note,
-                pickupInstructions: pickupInstructions || c.pickupInstructions,
-              }
-            : c
-        ),
-        items:
+      const trimmedNote = (note || "").trim();
+      if (decision === "reject" && !trimmedNote) {
+        return { success: false, message: "Rejection reason is required." };
+      }
+
+      const autoRejectReason = "Approved for another verified claimant.";
+      const pendingSiblingIds =
+        decision === "approve"
+          ? state.claims
+              .filter(
+                (c) =>
+                  c.id !== claimId &&
+                  c.itemId === target.itemId &&
+                  ["Pending", "Under review", "More evidence needed"].includes(c.status)
+              )
+              .map((c) => c.id)
+          : [];
+      const autoRejectedCount = pendingSiblingIds.length;
+
+      setState((prev) => {
+        const current = prev.claims.find((c) => c.id === claimId);
+        if (!current || current.status === "Returned") return prev;
+
+        const nextStatus =
           decision === "approve"
-            ? prev.items.map((it) => (it.id === target.itemId ? { ...it, status: "Ready for pickup" } : it))
-            : prev.items,
-        audit: [
+            ? "Ready for pickup"
+            : decision === "reject"
+            ? "Rejected"
+            : "More evidence needed";
+        const label =
+          decision === "approve" ? "approved" : decision === "reject" ? "rejected" : "evidence requested";
+        const siblingSet = new Set(pendingSiblingIds);
+
+        const nextAudit = [
           createAuditEntry(prev.audit, {
             category: "Claim",
             action: `Claim ${label} · ${claimId}`,
             actor: officerName,
             target: claimId,
-            details: note || `Decision updated for ${target.itemTitle}.`,
+            details:
+              decision === "approve" && autoRejectedCount > 0
+                ? `${trimmedNote || `Approved for ${current.itemTitle}.`} Auto-rejected ${autoRejectedCount} other pending claim(s): ${pendingSiblingIds.join(", ")}.`
+                : trimmedNote || `Decision updated for ${current.itemTitle}.`,
           }),
           ...prev.audit,
-        ],
-        notifications: [
+        ];
+
+        const nextNotifications = [
           createNotification(prev.notifications, {
             role: "campus",
             title: `Claim ${claimId}: ${nextStatus}`,
-            message: `${target.itemTitle} — ${note || "Check your claims page for details."}`,
+            message: `${current.itemTitle} — ${trimmedNote || "Check your claims page for details."}`,
             targetPage: "claims",
           }),
+          ...(decision === "approve" && autoRejectedCount > 0
+            ? [
+                createNotification(prev.notifications, {
+                  role: "campus",
+                  title: `${autoRejectedCount} competing claim(s) rejected`,
+                  message: `${current.itemTitle} — ${autoRejectReason}`,
+                  targetPage: "claims",
+                }),
+              ]
+            : []),
           ...prev.notifications,
-        ],
-      };
-    });
-  }, []);
+        ];
+
+        return {
+          ...prev,
+          claims: prev.claims.map((c) => {
+            if (c.id === claimId) {
+              return {
+                ...c,
+                status: nextStatus,
+                decisionNote: trimmedNote,
+                pickupInstructions: pickupInstructions || c.pickupInstructions,
+              };
+            }
+            if (siblingSet.has(c.id)) {
+              return {
+                ...c,
+                status: "Rejected",
+                decisionNote: autoRejectReason,
+              };
+            }
+            return c;
+          }),
+          items:
+            decision === "approve"
+              ? prev.items.map((it) => (it.id === current.itemId ? { ...it, status: "Ready for pickup" } : it))
+              : prev.items,
+          audit: nextAudit,
+          notifications: nextNotifications,
+        };
+      });
+
+      return { success: true, autoRejectedCount };
+    },
+    [state.claims]
+  );
 
   const recordHandover = useCallback(
     (claimId, details, officerName = "Nadhi Jamel") => {
@@ -751,6 +834,131 @@ export function StoreProvider({ children }) {
     }));
   }, []);
 
+  const addReferenceItem = useCallback(
+    (kind, rawName, actorName = "Burka Muhammed") => {
+      const isCategory = kind === "categories";
+      const label = isCategory ? "Category" : "Location";
+      const prefix = isCategory ? "CAT" : "LOC";
+      const maxLen = isCategory ? 100 : 120;
+      const name = (rawName || "").trim();
+      if (!name) return { success: false, message: `${label} name is required.` };
+      if (name.length > maxLen) return { success: false, message: `${label} name must be ${maxLen} characters or fewer.` };
+
+      const list = state[kind] || [];
+      if (list.some((entry) => entry.name.toLowerCase() === name.toLowerCase())) {
+        return { success: false, message: "Name already exists." };
+      }
+
+      const id = nextId(prefix, list.map((e) => e.id), 3);
+      const created = { id, name, isActive: true };
+      setState((prev) => ({
+        ...prev,
+        [kind]: [...(prev[kind] || []), created],
+        audit: [
+          createAuditEntry(prev.audit, {
+            category: "Account",
+            action: `${label} created · ${id}`,
+            actor: actorName,
+            target: id,
+            details: `Added ${label.toLowerCase()} "${name}".`,
+          }),
+          ...prev.audit,
+        ],
+      }));
+      return { success: true, entry: created };
+    },
+    [state.categories, state.locations]
+  );
+
+  const updateReferenceItem = useCallback(
+    (kind, id, { name: rawName, isActive }, actorName = "Burka Muhammed") => {
+      const isCategory = kind === "categories";
+      const label = isCategory ? "Category" : "Location";
+      const fieldKey = isCategory ? "category" : "location";
+      const maxLen = isCategory ? 100 : 120;
+      const list = state[kind] || [];
+      const existing = list.find((e) => e.id === id);
+      if (!existing) return { success: false, message: `${label} not found.` };
+
+      const name = (rawName ?? existing.name).trim();
+      if (!name) return { success: false, message: `${label} name is required.` };
+      if (name.length > maxLen) return { success: false, message: `${label} name must be ${maxLen} characters or fewer.` };
+      if (list.some((e) => e.id !== id && e.name.toLowerCase() === name.toLowerCase())) {
+        return { success: false, message: "Name already exists." };
+      }
+
+      const nextActive = typeof isActive === "boolean" ? isActive : existing.isActive;
+      const renamed = name !== existing.name;
+
+      setState((prev) => ({
+        ...prev,
+        [kind]: (prev[kind] || []).map((e) =>
+          e.id === id ? { ...e, name, isActive: nextActive } : e
+        ),
+        items: renamed
+          ? prev.items.map((it) => (it[fieldKey] === existing.name ? { ...it, [fieldKey]: name } : it))
+          : prev.items,
+        reports: renamed
+          ? prev.reports.map((rep) => (rep[fieldKey] === existing.name ? { ...rep, [fieldKey]: name } : rep))
+          : prev.reports,
+        audit: [
+          createAuditEntry(prev.audit, {
+            category: "Account",
+            action: `${label} updated · ${id}`,
+            actor: actorName,
+            target: id,
+            details: `${existing.name} → ${name} (Active: ${nextActive ? "Yes" : "No"}).`,
+          }),
+          ...prev.audit,
+        ],
+      }));
+      return { success: true };
+    },
+    [state.categories, state.locations]
+  );
+
+  const deleteReferenceItem = useCallback(
+    (kind, id, actorName = "Burka Muhammed") => {
+      const isCategory = kind === "categories";
+      const label = isCategory ? "Category" : "Location";
+      const fieldKey = isCategory ? "category" : "location";
+      const list = state[kind] || [];
+      const existing = list.find((e) => e.id === id);
+      if (!existing) return { success: false, message: `${label} not found.` };
+
+      const inUse =
+        state.items.some((it) => it[fieldKey] === existing.name) ||
+        state.reports.some((rep) => rep[fieldKey] === existing.name);
+      if (inUse) {
+        return { success: false, message: "In use — deactivate instead." };
+      }
+
+      setState((prev) => ({
+        ...prev,
+        [kind]: (prev[kind] || []).filter((e) => e.id !== id),
+        audit: [
+          createAuditEntry(prev.audit, {
+            category: "Account",
+            action: `${label} deleted · ${id}`,
+            actor: actorName,
+            target: id,
+            details: `Removed unused ${label.toLowerCase()} "${existing.name}".`,
+          }),
+          ...prev.audit,
+        ],
+      }));
+      return { success: true };
+    },
+    [state.categories, state.locations, state.items, state.reports]
+  );
+
+  const addCategory = useCallback((name, actorName) => addReferenceItem("categories", name, actorName), [addReferenceItem]);
+  const updateCategory = useCallback((id, patch, actorName) => updateReferenceItem("categories", id, patch, actorName), [updateReferenceItem]);
+  const deleteCategory = useCallback((id, actorName) => deleteReferenceItem("categories", id, actorName), [deleteReferenceItem]);
+  const addLocation = useCallback((name, actorName) => addReferenceItem("locations", name, actorName), [addReferenceItem]);
+  const updateLocation = useCallback((id, patch, actorName) => updateReferenceItem("locations", id, patch, actorName), [updateReferenceItem]);
+  const deleteLocation = useCallback((id, actorName) => deleteReferenceItem("locations", id, actorName), [deleteReferenceItem]);
+
   const logAccessDenied = useCallback((actorName, roleLabel, targetPage) => {
     setState((prev) => ({
       ...prev,
@@ -783,6 +991,12 @@ export function StoreProvider({ children }) {
       registerAccount,
       addUser,
       updateUser,
+      addCategory,
+      updateCategory,
+      deleteCategory,
+      addLocation,
+      updateLocation,
+      deleteLocation,
       markNotificationsRead,
       logAccessDenied,
       resetDemoData,
@@ -801,6 +1015,12 @@ export function StoreProvider({ children }) {
       registerAccount,
       addUser,
       updateUser,
+      addCategory,
+      updateCategory,
+      deleteCategory,
+      addLocation,
+      updateLocation,
+      deleteLocation,
       markNotificationsRead,
       logAccessDenied,
       resetDemoData,
