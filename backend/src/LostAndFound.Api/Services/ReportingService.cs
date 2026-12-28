@@ -23,10 +23,13 @@ public class ReportingService : IReportingService
 
     public async Task<LostReportResponseDto> CreateLostReportAsync(int userId, CreateLostReportRequest request)
     {
-        if (request.DateLost > DateOnly.FromDateTime(DateTime.Today))
+        if (!request.DateLost.HasValue)
+            throw new AppException("Date lost is required.", StatusCodes.Status400BadRequest);
+
+        if (request.DateLost.Value > DateOnly.FromDateTime(DateTime.UtcNow))
             throw new AppException("Date lost cannot be in the future.", StatusCodes.Status400BadRequest);
 
-        await EnsureActiveReferencesAsync(request.CategoryId, request.LocationId);
+        await ReferenceValidationHelper.EnsureActiveReferencesAsync(_db, request.CategoryId, request.LocationId);
 
         string? photoPath = null;
         string? photoContentType = null;
@@ -42,6 +45,8 @@ public class ReportingService : IReportingService
             if (request.Photo.Length > MaxPhotoBytes)
                 throw new AppException("Photo size must be 2 MB or less.", StatusCodes.Status400BadRequest);
 
+            await EnsureValidImageSignatureAsync(request.Photo, contentType);
+
             var ext = contentType == "image/png" ? ".png" : ".jpg";
             var uploadsDir = Path.Combine(_env.ContentRootPath, "Uploads", "lost-photos");
             Directory.CreateDirectory(uploadsDir);
@@ -49,9 +54,10 @@ public class ReportingService : IReportingService
             var fileName = $"{Guid.NewGuid():N}{ext}";
             var fullPath = Path.Combine(uploadsDir, fileName);
 
-            await using (var stream = new FileStream(fullPath, FileMode.Create))
+            await using (var stream = request.Photo.OpenReadStream())
+            await using (var fileStream = new FileStream(fullPath, FileMode.Create))
             {
-                await request.Photo.CopyToAsync(stream);
+                await stream.CopyToAsync(fileStream);
             }
 
             uploadedFilePath = fullPath;
@@ -60,27 +66,45 @@ public class ReportingService : IReportingService
             photoSizeBytes = (int)request.Photo.Length;
         }
 
+        var now = DateTime.UtcNow;
         var report = new LostReport
         {
-            ReferenceCode = ReferenceCodeHelper.GenerateLostReportCode(),
             ReporterUserId = userId,
             CategoryId = request.CategoryId,
             LocationId = request.LocationId,
             Title = request.Title.Trim(),
             Description = request.Description.Trim(),
-            DateLost = request.DateLost,
+            DateLost = request.DateLost.Value,
             PhotoPath = photoPath,
             PhotoContentType = photoContentType,
             PhotoSizeBytes = photoSizeBytes,
             Status = "Open",
-            CreatedAt = DateTime.UtcNow,
-            UpdatedAt = DateTime.UtcNow
+            CreatedAt = now,
+            UpdatedAt = now
         };
 
-        _db.LostReports.Add(report);
         try
         {
-            await _db.SaveChangesAsync();
+            var saved = false;
+            for (var attempt = 0; attempt < 10 && !saved; attempt++)
+            {
+                report.ReferenceCode = await GenerateUniqueLostReportCodeAsync();
+                _db.LostReports.Add(report);
+                try
+                {
+                    await _db.SaveChangesAsync();
+                    saved = true;
+                }
+                catch (DbUpdateException ex) when (ex.IsUniqueConstraintViolation() && attempt < 9)
+                {
+                    _db.Entry(report).State = EntityState.Detached;
+                    report.LostReportId = 0;
+                }
+            }
+
+            if (!saved)
+                throw new AppException("Could not generate a unique reference code. Please try again.",
+                    StatusCodes.Status500InternalServerError);
         }
         catch
         {
@@ -106,14 +130,18 @@ public class ReportingService : IReportingService
 
     public async Task<FoundItemResponseDto> CreateFoundItemAsync(int userId, CreateFoundItemRequest request)
     {
-        if (request.DateFound > DateOnly.FromDateTime(DateTime.Today))
+        if (!request.DateFound.HasValue)
+            throw new AppException("Date found is required.", StatusCodes.Status400BadRequest);
+
+        if (request.DateFound.Value > DateOnly.FromDateTime(DateTime.UtcNow))
             throw new AppException("Date found cannot be in the future.", StatusCodes.Status400BadRequest);
 
-        await EnsureActiveReferencesAsync(request.CategoryId, request.LocationId);
+        var (category, location) = await ReferenceValidationHelper.EnsureActiveReferencesAsync(
+            _db, request.CategoryId, request.LocationId);
 
+        var now = DateTime.UtcNow;
         var item = new FoundItem
         {
-            ReferenceCode = ReferenceCodeHelper.GenerateFoundItemCode(),
             FoundByUserId = userId,
             CategoryId = request.CategoryId,
             LocationId = request.LocationId,
@@ -122,20 +150,40 @@ public class ReportingService : IReportingService
             PrivateDetails = string.IsNullOrWhiteSpace(request.PrivateDetails)
                 ? null
                 : request.PrivateDetails.Trim(),
-            DateFound = request.DateFound,
+            DateFound = request.DateFound.Value,
             Status = "Pending Verification",
-            CreatedAt = DateTime.UtcNow
+            CreatedAt = now
         };
 
-        _db.FoundItems.Add(item);
-        await _db.SaveChangesAsync();
+        var saved = false;
+        for (var attempt = 0; attempt < 10 && !saved; attempt++)
+        {
+            item.ReferenceCode = await GenerateUniqueFoundItemCodeAsync();
+            _db.FoundItems.Add(item);
+            try
+            {
+                await _db.SaveChangesAsync();
+                saved = true;
+            }
+            catch (DbUpdateException ex) when (ex.IsUniqueConstraintViolation() && attempt < 9)
+            {
+                _db.Entry(item).State = EntityState.Detached;
+                item.FoundItemId = 0;
+            }
+        }
+
+        if (!saved)
+            throw new AppException("Could not generate a unique reference code. Please try again.",
+                StatusCodes.Status500InternalServerError);
 
         return new FoundItemResponseDto
         {
             FoundItemId = item.FoundItemId,
             ReferenceCode = item.ReferenceCode,
             CategoryId = item.CategoryId,
+            CategoryName = category.CategoryName,
             LocationId = item.LocationId,
+            LocationName = location.LocationName,
             Title = item.Title,
             PublicDescription = item.PublicDescription,
             DateFound = item.DateFound,
@@ -144,22 +192,46 @@ public class ReportingService : IReportingService
         };
     }
 
-    private async Task EnsureActiveReferencesAsync(int categoryId, int locationId)
+    private static async Task EnsureValidImageSignatureAsync(IFormFile photo, string contentType)
     {
-        var category = await _db.ItemCategories
-            .AsNoTracking()
-            .FirstOrDefaultAsync(c => c.CategoryId == categoryId);
-        if (category is null)
-            throw new AppException("Selected category does not exist or is inactive.", StatusCodes.Status404NotFound);
-        if (!category.IsActive)
-            throw new AppException("Selected category does not exist or is inactive.", StatusCodes.Status400BadRequest);
+        await using var stream = photo.OpenReadStream();
+        var header = new byte[8];
+        var bytesRead = await stream.ReadAsync(header.AsMemory(0, header.Length));
 
-        var location = await _db.CampusLocations
-            .AsNoTracking()
-            .FirstOrDefaultAsync(l => l.LocationId == locationId);
-        if (location is null)
-            throw new AppException("Selected location does not exist or is inactive.", StatusCodes.Status404NotFound);
-        if (!location.IsActive)
-            throw new AppException("Selected location does not exist or is inactive.", StatusCodes.Status400BadRequest);
+        var valid = contentType switch
+        {
+            "image/jpeg" => bytesRead >= 3 &&
+                            header[0] == 0xFF && header[1] == 0xD8 && header[2] == 0xFF,
+            "image/png" => bytesRead >= 8 &&
+                           header[0] == 0x89 && header[1] == 0x50 && header[2] == 0x4E && header[3] == 0x47 &&
+                           header[4] == 0x0D && header[5] == 0x0A && header[6] == 0x1A && header[7] == 0x0A,
+            _ => false
+        };
+
+        if (!valid)
+            throw new AppException("File content does not match a valid JPEG or PNG image.",
+                StatusCodes.Status400BadRequest);
+    }
+
+    private async Task<string> GenerateUniqueLostReportCodeAsync()
+    {
+        for (var attempt = 0; attempt < 10; attempt++)
+        {
+            var code = ReferenceCodeHelper.GenerateLostReportCode();
+            if (!await _db.LostReports.AnyAsync(lr => lr.ReferenceCode == code))
+                return code;
+        }
+        throw new AppException("Could not generate a unique reference code. Please try again.", StatusCodes.Status500InternalServerError);
+    }
+
+    private async Task<string> GenerateUniqueFoundItemCodeAsync()
+    {
+        for (var attempt = 0; attempt < 10; attempt++)
+        {
+            var code = ReferenceCodeHelper.GenerateFoundItemCode();
+            if (!await _db.FoundItems.AnyAsync(fi => fi.ReferenceCode == code))
+                return code;
+        }
+        throw new AppException("Could not generate a unique reference code. Please try again.", StatusCodes.Status500InternalServerError);
     }
 }

@@ -46,32 +46,56 @@ public class AdminService : IAdminService
         };
 
         _db.ItemCategories.Add(category);
-        await _db.SaveChangesAsync();
+        try
+        {
+            await _db.SaveChangesAsync();
+        }
+        catch (DbUpdateException ex) when (ex.IsUniqueConstraintViolation())
+        {
+            throw new AppException("Name already exists.", StatusCodes.Status409Conflict);
+        }
 
         return MapCategory(category);
     }
 
     public async Task<CategoryDto> UpdateCategoryAsync(int categoryId, UpdateCategoryRequest request)
     {
+        if (request.Name is null && !request.IsActive.HasValue)
+            throw new AppException("Provide at least one field to update.", StatusCodes.Status400BadRequest);
+
         var category = await _db.ItemCategories.FirstOrDefaultAsync(c => c.CategoryId == categoryId);
         if (category is null)
             throw new AppException("Category not found.", StatusCodes.Status404NotFound);
 
-        var name = request.Name.Trim();
-        if (string.IsNullOrWhiteSpace(name))
-            throw new AppException("Name is required.", StatusCodes.Status400BadRequest);
+        if (request.Name is not null)
+        {
+            var name = request.Name.Trim();
+            if (string.IsNullOrWhiteSpace(name))
+                throw new AppException("Name is required.", StatusCodes.Status400BadRequest);
+            if (name.Length > 100)
+                throw new AppException("Name cannot exceed 100 characters.", StatusCodes.Status400BadRequest);
 
-        var normalized = name.ToLowerInvariant();
-        var duplicateExists = await _db.ItemCategories
-            .AnyAsync(c => c.CategoryId != categoryId && c.CategoryName.ToLower() == normalized);
-        if (duplicateExists)
-            throw new AppException("Name already exists.", StatusCodes.Status409Conflict);
+            var normalized = name.ToLowerInvariant();
+            var duplicateExists = await _db.ItemCategories
+                .AnyAsync(c => c.CategoryId != categoryId && c.CategoryName.ToLower() == normalized);
+            if (duplicateExists)
+                throw new AppException("Name already exists.", StatusCodes.Status409Conflict);
 
-        category.CategoryName = name;
+            category.CategoryName = name;
+        }
+
         if (request.IsActive.HasValue)
             category.IsActive = request.IsActive.Value;
 
-        await _db.SaveChangesAsync();
+        try
+        {
+            await _db.SaveChangesAsync();
+        }
+        catch (DbUpdateException ex) when (ex.IsUniqueConstraintViolation())
+        {
+            throw new AppException("Name already exists.", StatusCodes.Status409Conflict);
+        }
+
         return MapCategory(category);
     }
 
@@ -125,32 +149,56 @@ public class AdminService : IAdminService
         };
 
         _db.CampusLocations.Add(location);
-        await _db.SaveChangesAsync();
+        try
+        {
+            await _db.SaveChangesAsync();
+        }
+        catch (DbUpdateException ex) when (ex.IsUniqueConstraintViolation())
+        {
+            throw new AppException("Name already exists.", StatusCodes.Status409Conflict);
+        }
 
         return MapLocation(location);
     }
 
     public async Task<LocationDto> UpdateLocationAsync(int locationId, UpdateLocationRequest request)
     {
+        if (request.Name is null && !request.IsActive.HasValue)
+            throw new AppException("Provide at least one field to update.", StatusCodes.Status400BadRequest);
+
         var location = await _db.CampusLocations.FirstOrDefaultAsync(l => l.LocationId == locationId);
         if (location is null)
             throw new AppException("Location not found.", StatusCodes.Status404NotFound);
 
-        var name = request.Name.Trim();
-        if (string.IsNullOrWhiteSpace(name))
-            throw new AppException("Name is required.", StatusCodes.Status400BadRequest);
+        if (request.Name is not null)
+        {
+            var name = request.Name.Trim();
+            if (string.IsNullOrWhiteSpace(name))
+                throw new AppException("Name is required.", StatusCodes.Status400BadRequest);
+            if (name.Length > 120)
+                throw new AppException("Name cannot exceed 120 characters.", StatusCodes.Status400BadRequest);
 
-        var normalized = name.ToLowerInvariant();
-        var duplicateExists = await _db.CampusLocations
-            .AnyAsync(l => l.LocationId != locationId && l.LocationName.ToLower() == normalized);
-        if (duplicateExists)
-            throw new AppException("Name already exists.", StatusCodes.Status409Conflict);
+            var normalized = name.ToLowerInvariant();
+            var duplicateExists = await _db.CampusLocations
+                .AnyAsync(l => l.LocationId != locationId && l.LocationName.ToLower() == normalized);
+            if (duplicateExists)
+                throw new AppException("Name already exists.", StatusCodes.Status409Conflict);
 
-        location.LocationName = name;
+            location.LocationName = name;
+        }
+
         if (request.IsActive.HasValue)
             location.IsActive = request.IsActive.Value;
 
-        await _db.SaveChangesAsync();
+        try
+        {
+            await _db.SaveChangesAsync();
+        }
+        catch (DbUpdateException ex) when (ex.IsUniqueConstraintViolation())
+        {
+            throw new AppException("Name already exists.", StatusCodes.Status409Conflict);
+        }
+
         return MapLocation(location);
     }
 
