@@ -33,6 +33,7 @@ The **Lost and Found Item Management System** enables the Haramaya University co
 | **GitHub Repository** | [nedhi5376/haramaya-lost-and-found-system](https://github.com/nedhi5376/haramaya-lost-and-found-system) | Main monorepo (`backend/`, `frontend/`, `docs/`) |
 | **API Contract** | [`docs/api-contract.md`](./docs/api-contract.md) | Shared endpoints, JSON envelopes, frontend integration notes, and mock strategy |
 | **Backend Modules** | [`docs/backend-modules.md`](./docs/backend-modules.md) | Module-by-module operations, business rules, and status flows |
+| **Latest Backend Update (2026-12-28)** | [`docs/backend-update-2026-12-28.md`](./docs/backend-update-2026-12-28.md) | What changed today, what frontend must apply, and what is NOT implemented yet |
 | **Gap Analysis** | [`docs/gap-analysis.md`](./docs/gap-analysis.md) | Fixed gaps, remaining backlog, and verification snapshot |
 | **Git Workflow** | [`docs/contributing.md`](./docs/contributing.md) | Branching, commit prefixes, and conflict prevention |
 | **UI/UX Design** | [Figma Prototype](https://www.figma.com/proto/LzFrCUXJXqaY07UIt0jJk4/Untitled?node-id=3-17&t=6Gac4TVV9RDKXluM-0&scaling=min-zoom&content-scaling=fixed&page-id=0%3A1&starting-point-node-id=3%3A2&show-proto-sidebar=1) | Figma screens mapped to `US-01` – `US-14` |
