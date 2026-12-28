@@ -1,4 +1,6 @@
+using System.Reflection;
 using System.Text;
+using System.Text.Json;
 using LostAndFound.Api.Data;
 using LostAndFound.Api.DTOs.Common;
 using LostAndFound.Api.Helpers;
@@ -43,6 +45,37 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             IssuerSigningKey = new SymmetricSecurityKey(
                 Encoding.UTF8.GetBytes(builder.Configuration["Jwt:Key"]!))
         };
+
+        // Keep 401/403 responses in the shared ApiResponse envelope (see docs/api-contract.md)
+        options.Events = new JwtBearerEvents
+        {
+            OnChallenge = async context =>
+            {
+                context.HandleResponse();
+                if (context.Response.HasStarted) return;
+
+                context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                context.Response.ContentType = "application/json";
+                context.Response.Headers.Append("WWW-Authenticate", "Bearer");
+                var payload = ApiResponse<object>.Fail("Authentication is required, or the token is invalid or expired.");
+                await context.Response.WriteAsync(JsonSerializer.Serialize(payload, new JsonSerializerOptions
+                {
+                    PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+                }));
+            },
+            OnForbidden = async context =>
+            {
+                if (context.Response.HasStarted) return;
+
+                context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                context.Response.ContentType = "application/json";
+                var payload = ApiResponse<object>.Fail("You do not have permission to access this resource.");
+                await context.Response.WriteAsync(JsonSerializer.Serialize(payload, new JsonSerializerOptions
+                {
+                    PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+                }));
+            }
+        };
     });
 
 builder.Services.AddAuthorization();
@@ -69,9 +102,20 @@ builder.Services.Configure<ApiBehaviorOptions>(options =>
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
 {
+    c.SwaggerDoc("v1", new OpenApiInfo
+    {
+        Title = "Haramaya Lost & Found API",
+        Version = "v1",
+        Description = "Backend REST API for the Haramaya University Lost and Found Item Management System. " +
+                      "All endpoints return the standard ApiResponse envelope: { success, message, data, errors }. " +
+                      "Authenticate with POST /api/auth/login, then send 'Authorization: Bearer <token>'. " +
+                      "Full field-by-field contract: docs/api-contract.md."
+    });
+
     c.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
     {
         Name = "Authorization",
+        Description = "Paste the JWT from POST /api/auth/login (Swagger adds the 'Bearer ' prefix).",
         Type = SecuritySchemeType.Http,
         Scheme = "Bearer",
         BearerFormat = "JWT",
@@ -84,11 +128,37 @@ builder.Services.AddSwaggerGen(c =>
             Array.Empty<string>()
         }
     });
+
+    var xmlFile = $"{Assembly.GetExecutingAssembly().GetName().Name}.xml";
+    var xmlPath = Path.Combine(AppContext.BaseDirectory, xmlFile);
+    if (File.Exists(xmlPath))
+        c.IncludeXmlComments(xmlPath);
 });
 
 var app = builder.Build();
 
 app.UseMiddleware<GlobalExceptionMiddleware>();
+
+// Wrap bare framework responses (unknown route 404, 405, 415, ...) in the shared ApiResponse envelope
+app.UseStatusCodePages(async context =>
+{
+    var response = context.HttpContext.Response;
+    if (response.HasStarted) return;
+
+    var message = response.StatusCode switch
+    {
+        StatusCodes.Status404NotFound => "Resource not found.",
+        StatusCodes.Status405MethodNotAllowed => "Method not allowed.",
+        StatusCodes.Status415UnsupportedMediaType => "Unsupported media type.",
+        _ => $"Request failed with status code {response.StatusCode}."
+    };
+    response.ContentType = "application/json";
+    var payload = ApiResponse<object>.Fail(message);
+    await response.WriteAsync(JsonSerializer.Serialize(payload, new JsonSerializerOptions
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+    }));
+});
 
 var uploadsRoot = Path.Combine(app.Environment.ContentRootPath, "Uploads");
 Directory.CreateDirectory(uploadsRoot);
@@ -117,3 +187,6 @@ if (app.Environment.IsDevelopment())
 }
 
 app.Run();
+
+// Exposed for integration tests (WebApplicationFactory<Program>)
+public partial class Program { }

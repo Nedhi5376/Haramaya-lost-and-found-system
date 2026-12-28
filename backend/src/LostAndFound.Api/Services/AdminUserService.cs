@@ -1,6 +1,7 @@
 using LostAndFound.Api.Data;
 using LostAndFound.Api.DTOs.Admin;
 using LostAndFound.Api.Helpers;
+using LostAndFound.Api.Models;
 using LostAndFound.Api.Services.Interfaces;
 using Microsoft.EntityFrameworkCore;
 
@@ -39,14 +40,35 @@ public class AdminUserService : IAdminUserService
         if (user is null)
             throw new AppException("User not found.", StatusCodes.Status404NotFound);
 
+        Role? newRole = null;
         if (request.RoleId.HasValue)
         {
-            var role = await _db.Roles.FirstOrDefaultAsync(r => r.RoleId == request.RoleId.Value);
-            if (role is null)
+            newRole = await _db.Roles.FirstOrDefaultAsync(r => r.RoleId == request.RoleId.Value);
+            if (newRole is null)
                 throw new AppException("Selected role does not exist.", StatusCodes.Status400BadRequest);
+        }
 
-            user.RoleId = role.RoleId;
-            user.Role = role;
+        var targetRoleName = newRole?.RoleName ?? user.Role.RoleName;
+        var targetIsActive = request.IsActive ?? user.IsActive;
+        var wasActiveAdmin = user.IsActive && user.Role.RoleName == "System Administrator";
+        var staysActiveAdmin = targetIsActive && targetRoleName == "System Administrator";
+
+        if (wasActiveAdmin && !staysActiveAdmin)
+        {
+            var otherActiveAdminExists = await _db.Users.AnyAsync(u =>
+                u.UserId != user.UserId &&
+                u.IsActive &&
+                u.Role.RoleName == "System Administrator");
+            if (!otherActiveAdminExists)
+                throw new AppException(
+                    "At least one active System Administrator account must remain.",
+                    StatusCodes.Status409Conflict);
+        }
+
+        if (newRole is not null)
+        {
+            user.RoleId = newRole.RoleId;
+            user.Role = newRole;
         }
 
         if (request.IsActive.HasValue)

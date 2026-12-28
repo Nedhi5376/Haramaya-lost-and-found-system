@@ -4,7 +4,8 @@
 **Contract Owners:** Yihune Belay (Backend Core) & Nedhi Jemal (Frontend Core)  
 **Implementers:** Burka Mahammed (Backend Developer) & Nejash Anwar (Frontend Developer)  
 **Baseline Documents:** `miniSRS_group20.pdf` (14 User Stories) · `Group20_Deliverable2.pdf` (Microsoft SQL Server, 9 Tables, 3NF)  
-**Live Docs:** `/swagger` (enabled once `backend/` is running)
+**Live Docs:** `/swagger` (enabled in Development once `backend/` is running; mirrors this contract)  
+**Module Guide:** [`backend-modules.md`](./backend-modules.md) (how each backend module/feature works)
 
 > **Rule:** Neither team silently changes an agreed endpoint, field name, status string, or error format. Any change requires approval from both Yihune and Nedhi and an update to this file first.
 
@@ -25,12 +26,14 @@
   * `Claims.status`: `"Pending"` | `"Approved"` | `"Rejected"`
 * **Privacy Rule (`NFR-03`):** `privateDetails` is never returned in any endpoint accessible to `Campus User`.
 
+> **Implementation note:** Local development runs on **SQLite** (`haramaya_lost_found.db`); the SQL Server schema from Deliverable 2 is the conceptual baseline. The live **Swagger UI** at `/swagger` mirrors this contract for every endpoint, including request bodies, roles, and all success/error status codes.
+
 ### Route Prefixes by Access Level
 * `/api/auth/*` — Public registration & login
-* `/api/lost-reports/*` — Logged-in user (own lost reports)
-* `/api/found-items/*` — Logged-in user (submit found item & search `Available` items)
-* `/api/claims/*` — `Campus User` (submit ownership claim)
-* `/api/my-activity` — Logged-in user (personal 3-tab dashboard)
+* `/api/lost-reports/*` — Authenticated (any role); edit/cancel is owner-only
+* `/api/found-items/*` — Authenticated (any role): `POST` submits a found item report, `GET` searches `Available` items
+* `/api/claims/*` — `Campus User` only (submit ownership claim)
+* `/api/my-activity` — Authenticated (any role; returns only the caller's records)
 * `/api/officer/*` — `Lost & Found Officer` only
 * `/api/admin/*` — `System Administrator` only
 * `/api/reports/*` — `Lost & Found Officer` or `System Administrator`
@@ -61,6 +64,11 @@
 }
 ```
 * Internal stack traces, SQL errors, and server paths are never returned (`NFR-09`).
+* **Authentication/authorization failures also use this envelope:**
+  * `401` — `"Authentication is required, or the token is invalid or expired."`
+  * `403` — `"You do not have permission to access this resource."`
+* **Model validation failures** (`400`) use the same envelope with field-keyed `errors` (e.g. `{ "email": ["The Email field is not a valid e-mail address."] }`).
+* **Routing/framework status pages** are wrapped in the same envelope: unknown route `404` `"Resource not found."`, wrong method `405` `"Method not allowed."`, unsupported content type `415` `"Unsupported media type."`, other status pages `"Request failed with status code {code}."`.
 
 ---
 
@@ -137,7 +145,7 @@
   }
 }
 ```
-* **Validation & Errors:** `401` wrong credentials or deactivated account (`IsActive = 0`) · `403` returned on protected routes when role does not match.
+* **Validation & Errors:** `400` missing/invalid email or password · `401` `"Invalid email or password."` for wrong credentials or deactivated account (`IsActive = 0`) · `403` returned on protected routes when role does not match.
 
 ---
 
@@ -179,7 +187,7 @@
 
 ### US-04: Report Found Item
 * **Method & Endpoint:** `POST /api/found-items`
-* **Access:** Authenticated
+* **Access:** Authenticated (any role)
 * **Request JSON:**
 ```json
 {
@@ -219,7 +227,7 @@
 ### US-05: Edit or Cancel Report
 #### 1. Edit Lost Report
 * **Method & Endpoint:** `PUT /api/lost-reports/{id}`
-* **Access:** Owner only
+* **Access:** Authenticated — owner only
 * **Request JSON:**
 ```json
 {
@@ -230,11 +238,32 @@
   "description": "Updated description with more details."
 }
 ```
-* **Response (`200 OK`):** Updated lost report object with `updatedAt`.
+* **Response (`200 OK`):**
+```json
+{
+  "success": true,
+  "message": "Lost report updated successfully.",
+  "data": {
+    "lostReportId": 45,
+    "referenceCode": "LR-2026-000045",
+    "categoryId": 1,
+    "locationId": 3,
+    "title": "Black HP 65W Laptop Charger",
+    "description": "Updated description with more details.",
+    "dateLost": "2026-12-19",
+    "photoUrl": "/uploads/lost-photos/a1b2c3.png",
+    "status": "Open",
+    "createdAt": "2026-12-22T10:15:00Z",
+    "updatedAt": "2026-12-22T11:00:00Z"
+  },
+  "errors": null
+}
+```
+* **Validation & Errors:** `400` missing title/description, title > 100 chars, description > 1000 chars, future `dateLost`, inactive category/location · `401` unauthenticated · `403` not report owner · `404` report/category/location not found · `409` status is not `Open`.
 
 #### 2. Cancel Lost Report
 * **Method & Endpoint:** `PATCH /api/lost-reports/{id}/cancel`
-* **Access:** Owner only
+* **Access:** Authenticated — owner only
 * **Request Body:** *(none)*
 * **Response (`200 OK`):**
 ```json
@@ -248,14 +277,15 @@
   }
 }
 ```
-* **Validation & Errors:** `403` not report owner · `404` report not found · `409` `"Matched or resolved reports cannot be modified."`
+* **Validation & Errors:** `401` unauthenticated · `403` not report owner · `404` report not found · `409` `"Matched or resolved reports cannot be modified."`
 
 ---
 
 ### US-06: Search and Filter Items
 * **Method & Endpoint:** `GET /api/found-items`
-* **Access:** Authenticated (`Campus User`, `Lost & Found Officer`)
-* **Query Parameters:** `keyword` (optional), `categoryId` (int, optional), `locationId` (int, optional), `fromDate` (`YYYY-MM-DD`, optional), `toDate` (`YYYY-MM-DD`, optional), `page` (default `1`), `pageSize` (default `12`)
+* **Access:** Authenticated (any role)
+* **Query Parameters:** `keyword` (optional, case-insensitive; matches title, `publicDescription`, reference code), `categoryId` (int, optional), `locationId` (int, optional), `fromDate` (`YYYY-MM-DD`, optional, inclusive), `toDate` (`YYYY-MM-DD`, optional, inclusive), `page` (int, optional, default `1`, minimum `1`), `pageSize` (int, optional, default `12`, clamped to `1`–`100`)
+* **Ordering:** Newest `dateFound` first, then highest `foundItemId`.
 * **Response (`200 OK`):**
 ```json
 {
@@ -281,6 +311,7 @@
 }
 ```
 * **Rules:** Only `Status = "Available"` items are returned. `privateDetails` is **excluded**.
+* **Errors:** `400` `"Start date must be on or before end date."` when `fromDate > toDate` · `401` unauthenticated.
 
 ---
 
@@ -288,21 +319,48 @@
 #### 1. Get Pending Verification Queue
 * **Method & Endpoint:** `GET /api/officer/found-items/pending`
 * **Access:** `Lost & Found Officer`
-* **Response (`200 OK`):** List of found items with `status = "Pending Verification"`.
+* **Response (`200 OK`):** `data` is an array of `Pending Verification` items ordered oldest first, each with: `foundItemId`, `referenceCode`, `title`, `categoryId`, `categoryName`, `locationId`, `locationName`, `publicDescription`, `privateDetails`, `dateFound`, `status`, `foundByUserId`, `foundByName`, `createdAt`. (`privateDetails` is officer-only and never returned to campus users.)
+* **Errors:** `401` unauthenticated · `403` not an officer.
 
 #### 2. Verify & Publish Found Item
 * **Method & Endpoint:** `PATCH /api/officer/found-items/{id}/verify`
 * **Access:** `Lost & Found Officer`
-* **Request JSON:** `{ "storageBinCode": "BIN-A3" }`
-* **Response (`200 OK`):** `{ "foundItemId": 18, "status": "Available", "storageBinCode": "BIN-A3", "checkedByUserId": 2, "checkedAt": "2026-12-22T12:00:00Z" }`
-* **Errors:** `400` `"Storage location code is required."`
+* **Request JSON:** `{ "storageBinCode": "BIN-A3" }` (required, max 40 characters)
+* **Response (`200 OK`):**
+```json
+{
+  "success": true,
+  "message": "Found item verified and published.",
+  "data": {
+    "foundItemId": 18,
+    "status": "Available",
+    "storageBinCode": "BIN-A3",
+    "checkedByUserId": 2,
+    "checkedAt": "2026-12-22T12:00:00Z"
+  }
+}
+```
+* **Errors:** `400` `"Storage location code is required."` or > 40 chars · `401` · `403` · `404` item not found · `409` item is not `Pending Verification`.
 
 #### 3. Reject Found Item
 * **Method & Endpoint:** `PATCH /api/officer/found-items/{id}/reject`
 * **Access:** `Lost & Found Officer`
-* **Request JSON:** `{ "rejectionNote": "Duplicate submission." }`
-* **Response (`200 OK`):** `{ "foundItemId": 18, "status": "Rejected", "rejectionNote": "Duplicate submission.", "checkedAt": "2026-12-22T12:05:00Z" }`
-* **Errors:** `400` missing `rejectionNote`.
+* **Request JSON:** `{ "rejectionNote": "Duplicate submission." }` (required, max 500 characters)
+* **Response (`200 OK`):**
+```json
+{
+  "success": true,
+  "message": "Found item rejected.",
+  "data": {
+    "foundItemId": 18,
+    "status": "Rejected",
+    "rejectionNote": "Duplicate submission.",
+    "checkedByUserId": 2,
+    "checkedAt": "2026-12-22T12:05:00Z"
+  }
+}
+```
+* **Errors:** `400` `"Rejection note is required."` or > 500 chars · `401` · `403` · `404` item not found · `409` item is not `Pending Verification`.
 
 ---
 
@@ -310,7 +368,8 @@
 #### 1. Get Suggested Matches
 * **Method & Endpoint:** `GET /api/officer/found-items/{id}/suggested-matches`
 * **Access:** `Lost & Found Officer`
-* **Response (`200 OK`):** Ranked list of `Open` lost reports in the same category, prioritizing matching location and nearby dates.
+* **Response (`200 OK`):** Ranked list of unmatched `Open` lost reports in the same category, each with: `lostReportId`, `referenceCode`, `title`, `description`, `categoryId`, `categoryName`, `locationId`, `locationName`, `dateLost`, `status`, `categoryMatches` (always `true`), `locationMatches`, `dateDifferenceDays`, and `matchScore` = `50` (same category) + `30` (same location) + `max(0, 20 - days apart)`. Sorted by `matchScore` desc, then smallest `dateDifferenceDays`.
+* **Errors:** `401` · `403` · `404` found item not found.
 
 #### 2. Confirm Match
 * **Method & Endpoint:** `POST /api/officer/matches`
@@ -330,13 +389,13 @@
   }
 }
 ```
-* **Errors:** `409` if lost report is `Resolved`/`Cancelled` or already matched, or found item is not `Available`.
+* **Errors:** `401` · `403` · `404` lost report or found item not found · `409` `"Resolved or cancelled lost reports cannot be matched."` · `409` `"Lost report is already matched."` · `409` `"Only available found items can be matched."` · `409` `"Found item is already matched."`
 
 ---
 
 ### US-09: Submit Ownership Claim
 * **Method & Endpoint:** `POST /api/claims`
-* **Access:** `Campus User`
+* **Access:** `Campus User` only (`403` for other roles)
 * **Request JSON:**
 ```json
 {
@@ -358,7 +417,7 @@
   }
 }
 ```
-* **Errors:** `400` `proofDescription` `< 15` characters or missing phone · `409` `"You already have an active claim for this item."` · `409` item is not `Available`.
+* **Errors:** `400` `proofDescription` `< 15` or `> 1000` characters, or missing phone / phone `> 25` chars · `401` · `403` not a Campus User · `404` found item not found · `409` `"You already have an active claim for this item."` · `409` `"Claims can only be submitted for available items."`.
 
 ---
 
@@ -366,7 +425,8 @@
 #### 1. Get Pending Claims (Side-by-Side)
 * **Method & Endpoint:** `GET /api/officer/claims/pending`
 * **Access:** `Lost & Found Officer`
-* **Response (`200 OK`):** Array of `Pending` claims including `proofDescription`, `contactPhone`, `claimantName`, and the found item's `privateDetails`.
+* **Response (`200 OK`):** `data` is an array of `Pending` claims ordered oldest first, each with: `claimId`, `foundItemId`, `foundItemReferenceCode`, `foundItemTitle`, `publicDescription`, `privateDetails`, `storageBinCode`, `claimantUserId`, `claimantName`, `claimantEmail`, `contactPhone`, `proofDescription`, `status`, `submittedAt`.
+* **Errors:** `401` · `403` not an officer.
 
 #### 2. Approve Claim (Transactional)
 * **Method & Endpoint:** `PATCH /api/officer/claims/{id}/approve`
@@ -387,13 +447,26 @@
 }
 ```
 * **Note:** Other `Pending` claims on the same item are automatically set to `Rejected` with reason `"Approved for another verified claimant."`
+* **Errors:** `401` · `403` · `404` claim not found · `409` claim is not `Pending` or the found item is no longer `Available`.
 
 #### 3. Reject Claim
 * **Method & Endpoint:** `PATCH /api/officer/claims/{id}/reject`
 * **Access:** `Lost & Found Officer`
-* **Request JSON:** `{ "rejectionReason": "Proof details do not match item description." }`
-* **Response (`200 OK`):** `{ "claimId": 32, "status": "Rejected", "rejectionReason": "...", "reviewedAt": "2026-12-22T14:02:00Z" }`
-* **Errors:** `400` `"Rejection reason is required."`
+* **Request JSON:** `{ "rejectionReason": "Proof details do not match item description." }` (required, max 500 characters)
+* **Response (`200 OK`):**
+```json
+{
+  "success": true,
+  "message": "Claim rejected.",
+  "data": {
+    "claimId": 32,
+    "status": "Rejected",
+    "rejectionReason": "Proof details do not match item description.",
+    "reviewedAt": "2026-12-22T14:02:00Z"
+  }
+}
+```
+* **Errors:** `400` `"Rejection reason is required."` or > 500 chars · `401` · `403` · `404` claim not found · `409` claim is not `Pending`.
 
 ---
 
@@ -423,7 +496,8 @@
   }
 }
 ```
-* **Errors:** `400` `"An approved claim is required before handover."` · `409` duplicate handover on already `Returned` item.
+* **Notes:** Response `lostReportStatus` is `"Resolved"` only when the returned item was matched to a lost report (and that report was not `Cancelled`); otherwise `null`. Handover marks the found item `Returned` and resolves the linked lost report in one transaction.
+* **Errors:** `400` missing/invalid `idDocumentType` (> 50 chars), `idDocumentNumber` (> 60 chars), or `notes` (> 500 chars) · `401` · `403` · `404` claim not found · `409` `"An approved claim is required before handover."` · `409` `"Handover has already been recorded for this item."`
 
 ---
 
@@ -487,16 +561,18 @@
 
 | Method & Endpoint | Request Body | Success & Key Errors |
 | :--- | :--- | :--- |
-| `GET /api/admin/users` | *(none)* | `200` List of users with `userId`, `fullName`, `email`, `phoneNumber`, `roleId`, `roleName`, `isActive`, `createdAt` (never `passwordHash`) · `403` non-admin |
-| `PATCH /api/admin/users/{id}` | `{ "roleId": 2, "isActive": true }` | `200` Updated user account with the same fields as `GET` · `400` invalid `roleId` · `403` non-admin · `404` user not found |
-| `GET /api/admin/categories` | *(none)* | `200` All categories (active & inactive) |
-| `POST /api/admin/categories` | `{ "name": "Electronics" }` | `201` Created · `409` `"Name already exists."` |
-| `PUT /api/admin/categories/{id}` | `{ "name": "Electronics", "isActive": false }` | `200` Updated · `409` `"Name already exists."` |
-| `DELETE /api/admin/categories/{id}` | *(none)* | `200` Deleted (if unused) · `409` In use — deactivate instead |
-| `GET /api/admin/locations` | *(none)* | `200` All campus locations (active & inactive) |
-| `POST /api/admin/locations` | `{ "name": "Main Library" }` | `201` Created · `409` `"Name already exists."` |
-| `PUT /api/admin/locations/{id}` | `{ "name": "Main Library", "isActive": false }` | `200` Updated · `409` `"Name already exists."` |
-| `DELETE /api/admin/locations/{id}` | *(none)* | `200` Deleted (if unused) · `409` In use — deactivate instead |
+| `GET /api/admin/users` | *(none)* | `200` List of users with `userId`, `fullName`, `email`, `phoneNumber`, `roleId`, `roleName`, `isActive`, `createdAt` (never `passwordHash`) |
+| `PATCH /api/admin/users/{id}` | `{ "roleId": 2, "isActive": true }` (both optional) | `200` Updated user with the same fields as `GET` · `400` invalid `roleId` · `404` user not found · `409` `"At least one active System Administrator account must remain."` (deactivating/demoting the last active admin) |
+| `GET /api/admin/categories` | *(none)* | `200` All categories (active & inactive); rows have `categoryId`, `name`, `isActive`, `createdAt` |
+| `POST /api/admin/categories` | `{ "name": "Electronics" }` (`name` required, max 100) | `201` Created category · `400` invalid name · `409` `"Name already exists."` |
+| `PUT /api/admin/categories/{id}` | `{ "name": "Electronics", "isActive": false }` (`isActive` optional) | `200` Updated category · `400` invalid name · `404` not found · `409` `"Name already exists."` |
+| `DELETE /api/admin/categories/{id}` | *(none)* | `200` Deleted (if unused) · `404` not found · `409` `"Category is in use and cannot be deleted. Deactivate it instead."` |
+| `GET /api/admin/locations` | *(none)* | `200` All campus locations (active & inactive); rows have `locationId`, `name`, `isActive`, `createdAt` |
+| `POST /api/admin/locations` | `{ "name": "Main Library" }` (`name` required, max 120) | `201` Created location · `400` invalid name · `409` `"Name already exists."` |
+| `PUT /api/admin/locations/{id}` | `{ "name": "Main Library", "isActive": false }` (`isActive` optional) | `200` Updated location · `400` invalid name · `404` not found · `409` `"Name already exists."` |
+| `DELETE /api/admin/locations/{id}` | *(none)* | `200` Deleted (if unused) · `404` not found · `409` `"Location is in use and cannot be deleted. Deactivate it instead."` |
+
+* **Common errors:** `401` unauthenticated · `403` not a System Administrator on every route above.
 
 ---
 
@@ -512,6 +588,7 @@
     "totalLostReports": 40,
     "totalVerifiedFoundItems": 30,
     "totalReturnedItems": 18,
+    "totalPendingItems": 4,
     "recoveryRatePercent": 60.0,
     "byCategory": [
       { "categoryName": "Electronics", "lostCount": 15, "foundCount": 12, "returnedCount": 8 }
@@ -532,7 +609,15 @@
   }
 }
 ```
-* **Errors:** `400` `"Start date must be on or before end date."`
+* **Field definitions:**
+  * `totalLostReports` — lost reports with `dateLost` inside the optional range.
+  * `totalVerifiedFoundItems` — found items with status `Available`, `Claimed`, or `Returned` and `dateFound` inside the range (excludes `Pending Verification` and `Rejected`).
+  * `totalReturnedItems` — found items with status `Returned` inside the range.
+  * `totalPendingItems` — found items still `Pending Verification` inside the range.
+  * `recoveryRatePercent` — `totalReturnedItems / totalVerifiedFoundItems * 100`, rounded to 2 decimals (`0` when no verified items).
+  * `byCategory` / `byLocation` — grouped counts over the filtered lost reports and verified found items.
+  * `agingUnclaimedItems` — all found items currently `Available` with `dateFound` older than 30 days (this list is **not** affected by `startDate`/`endDate`).
+* **Errors:** `400` `"Start date must be on or before end date."` · `401` unauthenticated · `403` not an officer or administrator.
 
 ---
 
@@ -540,3 +625,8 @@
 1. **Frontend** sets `VITE_USE_MOCK_API=true` in `.env.development` and returns matching JSON from `frontend/src/api/mocks/`.
 2. **Backend** implements the endpoint, verifies it in `/swagger`, and merges the PR into `backend`.
 3. **Integration:** Frontend switches that module to the live ASP.NET Core API and both teams verify all 3 Mini-SRS acceptance criteria together.
+
+### Swagger Quick Check (Backend + Frontend)
+1. Run the API in Development: `ASPNETCORE_ENVIRONMENT=Development dotnet run` from `backend/src/LostAndFound.Api/` (make sure `Jwt:Key` is set in user-secrets).
+2. Open `/swagger` — every endpoint shows its summary, allowed roles, request schema, and all response codes with the `ApiResponse` envelope.
+3. Call `POST /api/auth/login` with a demo account from [`docs/demo-data.md`](./demo-data.md), copy `data.token`, click **Authorize**, paste the token, then call protected endpoints.
