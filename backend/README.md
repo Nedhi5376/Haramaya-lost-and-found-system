@@ -10,7 +10,7 @@
 
 *Layered REST API for the Haramaya University — Lost and Found Item Management System.*
 
-[Root README](../README.md) · [API Contract](../docs/api-contract.md) · [Backend Modules Guide](../docs/backend-modules.md) · [Gap Analysis](../docs/gap-analysis.md) · [Demo Data](../docs/demo-data.md) · [Git Workflow](../docs/contributing.md)
+[Root README](../README.md) · [API Contract](../docs/api-contract.md) · [Backend Modules Guide](../docs/backend-modules.md) · [Latest Backend Update](../docs/backend-update-2026-12-28.md) · [Gap Analysis](../docs/gap-analysis.md) · [Demo Data](../docs/demo-data.md) · [Git Workflow](../docs/contributing.md)
 
 </div>
 
@@ -34,6 +34,7 @@ This folder contains the complete ASP.NET Core Web API implementing **US-01 thro
 | :--- | :--- |
 | **API Contract** | [`docs/api-contract.md`](../docs/api-contract.md) — exact routes, roles, status codes, DTO fields, `camelCase` JSON envelopes |
 | **Module & Operation Guide** | [`docs/backend-modules.md`](../docs/backend-modules.md) — how each module/feature works, business rules, status flows, and verification notes |
+| **Latest Backend Update** | [`docs/backend-update-2026-12-28.md`](../docs/backend-update-2026-12-28.md) — what changed today, frontend apply checklist, and explicit NOT-implemented list |
 | **Gap Analysis & Backlog** | [`docs/gap-analysis.md`](../docs/gap-analysis.md) — module-by-module audit, what is fixed vs. deferred, remaining risks |
 | **Live Swagger** | `/swagger` (Development) — every endpoint lists summary, `**Access:**` role note, request schema, and all response codes |
 | **Demo Data** | [`docs/demo-data.md`](../docs/demo-data.md) — seeded accounts, categories, locations, and sample records |

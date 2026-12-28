@@ -5,7 +5,8 @@
 **Implementers:** Burka Mahammed (Backend Developer) & Nejash Anwar (Frontend Developer)  
 **Baseline Documents:** `miniSRS_group20.pdf` (14 User Stories) · `Group20_Deliverable2.pdf` (Microsoft SQL Server, 9 Tables, 3NF)  
 **Live Docs:** `/swagger` (enabled in Development once `backend/` is running; mirrors this contract)  
-**Module Guide:** [`backend-modules.md`](./backend-modules.md) (how each backend module/feature works)
+**Module Guide:** [`backend-modules.md`](./backend-modules.md) (how each backend module/feature works)  
+**Latest Backend Update (2026-12-28):** [`backend-update-2026-12-28.md`](./backend-update-2026-12-28.md) (what changed, frontend apply checklist, and what is NOT implemented yet)
 
 > **Rule:** Neither team silently changes an agreed endpoint, field name, status string, or error format. Any change requires approval from both Yihune and Nedhi and an update to this file first.
 
