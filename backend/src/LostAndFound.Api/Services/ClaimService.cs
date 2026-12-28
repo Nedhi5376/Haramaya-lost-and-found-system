@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using LostAndFound.Api.Data;
 using LostAndFound.Api.DTOs.Claims;
 using LostAndFound.Api.Helpers;
@@ -9,6 +10,8 @@ namespace LostAndFound.Api.Services;
 
 public class ClaimService : IClaimService
 {
+    private static readonly Regex PhoneRegex = new(@"^\+?[0-9][0-9\s\-()]{5,23}$", RegexOptions.Compiled);
+
     private readonly AppDbContext _db;
 
     public ClaimService(AppDbContext db) => _db = db;
@@ -26,15 +29,37 @@ public class ClaimService : IClaimService
             throw new AppException("Contact phone is required.", StatusCodes.Status400BadRequest);
         if (phone.Length > 25)
             throw new AppException("Contact phone cannot exceed 25 characters.", StatusCodes.Status400BadRequest);
+        if (!PhoneRegex.IsMatch(phone))
+            throw new AppException("Contact phone must be 7 to 25 valid characters.", StatusCodes.Status400BadRequest);
 
         var foundItem = await _db.FoundItems
             .AsNoTracking()
-            .FirstOrDefaultAsync(fi => fi.FoundItemId == request.FoundItemId);
+            .Where(fi => fi.FoundItemId == request.FoundItemId)
+            .Select(fi => new
+            {
+                fi.FoundItemId,
+                fi.Status,
+                fi.FoundByUserId,
+                MatchedLostReportReporterId = fi.Match == null
+                    ? (int?)null
+                    : fi.Match.LostReport.ReporterUserId
+            })
+            .FirstOrDefaultAsync();
+
         if (foundItem is null)
             throw new AppException("Found item not found.", StatusCodes.Status404NotFound);
 
         if (foundItem.Status != "Available")
             throw new AppException("Claims can only be submitted for available items.", StatusCodes.Status409Conflict);
+
+        if (foundItem.FoundByUserId == userId)
+            throw new AppException("You cannot claim a found item that you reported.", StatusCodes.Status409Conflict);
+
+        if (foundItem.MatchedLostReportReporterId.HasValue &&
+            foundItem.MatchedLostReportReporterId.Value != userId)
+            throw new AppException(
+                "This found item is reserved for the reporter of its matched lost report.",
+                StatusCodes.Status409Conflict);
 
         var hasActiveClaim = await _db.Claims.AnyAsync(c =>
             c.FoundItemId == request.FoundItemId &&
@@ -59,7 +84,7 @@ public class ClaimService : IClaimService
         {
             await _db.SaveChangesAsync();
         }
-        catch (DbUpdateException)
+        catch (DbUpdateException ex) when (ex.IsUniqueConstraintViolation())
         {
             throw new AppException("You already have an active claim for this item.", StatusCodes.Status409Conflict);
         }
@@ -70,6 +95,28 @@ public class ClaimService : IClaimService
             FoundItemId = claim.FoundItemId,
             Status = claim.Status,
             SubmittedAt = claim.SubmittedAt
+        };
+    }
+
+    public async Task<WithdrawnClaimResponseDto> WithdrawClaimAsync(int claimId, int userId)
+    {
+        var claim = await _db.Claims.FirstOrDefaultAsync(c => c.ClaimId == claimId);
+        if (claim is null)
+            throw new AppException("Claim not found.", StatusCodes.Status404NotFound);
+
+        if (claim.ClaimantUserId != userId)
+            throw new AppException("You can only withdraw your own claims.", StatusCodes.Status403Forbidden);
+
+        if (claim.Status != "Pending")
+            throw new AppException("Only pending claims can be withdrawn.", StatusCodes.Status409Conflict);
+
+        _db.Claims.Remove(claim);
+        await _db.SaveChangesAsync();
+
+        return new WithdrawnClaimResponseDto
+        {
+            ClaimId = claim.ClaimId,
+            FoundItemId = claim.FoundItemId
         };
     }
 }

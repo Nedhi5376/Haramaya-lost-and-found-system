@@ -64,21 +64,40 @@ public class OfficerWorkflowTests : IClassFixture<ApiFactory>
         var (officerClaimStatus, _) = await _client.PostJsonAsync("/api/claims", claimBody, officer);
         Assert.Equal(HttpStatusCode.Forbidden, officerClaimStatus);
 
-        var (secondClaimStatus, _) = await _client.PostJsonAsync("/api/claims", new
+        // Reporter of the found item cannot claim it; use a separate campus user as the competing claimant.
+        var selfClaimStatus = await _client.PostJsonAsync("/api/claims", new
+        {
+            foundItemId = foundId,
+            proofDescription = "I reported this item as found and now try to claim it.",
+            contactPhone = "+251911223344"
+        }, chaltu);
+        Assert.Equal(HttpStatusCode.Conflict, selfClaimStatus.Status);
+
+        // Matched item is reserved for the matched lost-report owner (abebe), so a different user is rejected.
+        var (_, _, otherUser) = await _client.RegisterAndLoginCampusAsync("Unrelated Claimant");
+        var (reservedClaimStatus, _) = await _client.PostJsonAsync("/api/claims", new
         {
             foundItemId = foundId,
             proofDescription = "I also own this laptop, please check my documents.",
             contactPhone = "+251900111222"
-        }, chaltu);
-        Assert.Equal(HttpStatusCode.Created, secondClaimStatus);
+        }, otherUser);
+        Assert.Equal(HttpStatusCode.Conflict, reservedClaimStatus);
 
-        // US-10: approve first claim -> item Claimed, competing claim auto-rejected
+        // US-10: approve the reserved claim -> item Claimed
         var (approveStatus, approveJson) = await _client.PatchJsonAsync(
             $"/api/officer/claims/{claimId}/approve", null, officer);
         Assert.Equal(HttpStatusCode.OK, approveStatus);
         var approveData = approveJson.GetProperty("data");
         Assert.Equal("Claimed", approveData.GetProperty("itemStatus").GetString());
-        Assert.Equal(1, approveData.GetProperty("autoRejectedCount").GetInt32());
+        Assert.Equal(0, approveData.GetProperty("autoRejectedCount").GetInt32());
+
+        // Approved-claim queue exposes the approved claim ready for handover
+        var (approvedStatus, approvedJson) = await _client.GetJsonAsync(
+            "/api/officer/claims/approved?readyOnly=true", officer);
+        Assert.Equal(HttpStatusCode.OK, approvedStatus);
+        Assert.Contains(approvedJson.GetProperty("data").EnumerateArray(), c =>
+            c.GetProperty("claimId").GetInt32() == claimId &&
+            !c.GetProperty("isHandedOver").GetBoolean());
 
         // US-11: handover -> item Returned, matched lost report Resolved
         var (handoverStatus, handoverJson) = await _client.PostJsonAsync("/api/officer/handovers", new
@@ -92,6 +111,39 @@ public class OfficerWorkflowTests : IClassFixture<ApiFactory>
         var handoverData = handoverJson.GetProperty("data");
         Assert.Equal("Returned", handoverData.GetProperty("itemStatus").GetString());
         Assert.Equal("Resolved", handoverData.GetProperty("lostReportStatus").GetString());
+        var handoverId = handoverData.GetProperty("handoverId").GetInt32();
+        Assert.Equal("****3/15", handoverData.GetProperty("idDocumentNumberMasked").GetString());
+        Assert.Equal("Found Laptop", handoverData.GetProperty("foundItemTitle").GetString());
+        Assert.DoesNotContain("HU/1063/15", handoverJson.GetRawText());
+
+        // Handover history + receipt detail are retrievable and fully populated
+        var (handoversStatus, handoversJson) = await _client.GetJsonAsync(
+            "/api/officer/handovers?page=1&pageSize=10", officer);
+        Assert.Equal(HttpStatusCode.OK, handoversStatus);
+        Assert.Contains(handoversJson.GetProperty("data").GetProperty("items").EnumerateArray(), h =>
+            h.GetProperty("handoverId").GetInt32() == handoverId);
+        var (receiptStatus, receiptJson) = await _client.GetJsonAsync(
+            $"/api/officer/handovers/{handoverId}", officer);
+        Assert.Equal(HttpStatusCode.OK, receiptStatus);
+        Assert.Equal("Collected in person.", receiptJson.GetProperty("data").GetProperty("notes").GetString());
+
+        // Claim remains Approved in history, but dashboard hides pickup details and marks it handed over
+        var (activityStatus, activityJson) = await _client.GetJsonAsync("/api/my-activity", abebe);
+        Assert.Equal(HttpStatusCode.OK, activityStatus);
+        var claimRow = activityJson.GetProperty("data").GetProperty("claims").EnumerateArray()
+            .First(c => c.GetProperty("claimId").GetInt32() == claimId);
+        Assert.True(claimRow.GetProperty("isHandedOver").GetBoolean());
+        Assert.Equal(handoverId, claimRow.GetProperty("handoverId").GetInt32());
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, claimRow.GetProperty("storageBinCode").ValueKind);
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, claimRow.GetProperty("pickupInstructions").ValueKind);
+
+        // Approved claims list indicates the claim has been handed over
+        var (allApprovedStatus, allApprovedJson) = await _client.GetJsonAsync(
+            "/api/officer/claims/approved", officer);
+        Assert.Equal(HttpStatusCode.OK, allApprovedStatus);
+        Assert.Contains(allApprovedJson.GetProperty("data").EnumerateArray(), c =>
+            c.GetProperty("claimId").GetInt32() == claimId &&
+            c.GetProperty("isHandedOver").GetBoolean());
 
         var (dupHandoverStatus, _) = await _client.PostJsonAsync("/api/officer/handovers", new
         {
@@ -100,6 +152,59 @@ public class OfficerWorkflowTests : IClassFixture<ApiFactory>
             idDocumentNumber = "HU/1063/15"
         }, officer);
         Assert.Equal(HttpStatusCode.Conflict, dupHandoverStatus);
+
+        // Match records list/detail exposed to officers
+        var (matchesStatus, matchesJson) = await _client.GetJsonAsync("/api/officer/matches", officer);
+        Assert.Equal(HttpStatusCode.OK, matchesStatus);
+        Assert.Contains(matchesJson.GetProperty("data").GetProperty("items").EnumerateArray(), m =>
+            m.GetProperty("foundItemId").GetInt32() == foundId &&
+            m.GetProperty("lostReportId").GetInt32() == lostId);
+    }
+
+    [Fact]
+    public async Task ApproveClaim_AutoRejectsOtherPendingClaims()
+    {
+        var admin = await _client.LoginAdminAsync();
+        var officer = await _client.LoginOfficerAsync();
+        var chaltu = await _client.LoginChaltuAsync();
+        var categoryId = await _client.GetCategoryIdAsync(admin);
+        var locationId = await _client.GetLocationIdAsync(admin);
+
+        var (foundId, _) = await _client.CreateFoundItemAsync(
+            chaltu, categoryId, locationId, "Competing Claims Item");
+        await _client.VerifyFoundItemAsync(officer, foundId, "BIN-COMPETE");
+
+        var (_, _, firstUser) = await _client.RegisterAndLoginCampusAsync("First Claimant");
+        var (_, _, secondUser) = await _client.RegisterAndLoginCampusAsync("Second Claimant");
+
+        var (firstStatus, firstJson) = await _client.PostJsonAsync("/api/claims", new
+        {
+            foundItemId = foundId,
+            proofDescription = "First claimant proof details are long enough.",
+            contactPhone = "+251911223344"
+        }, firstUser);
+        Assert.Equal(HttpStatusCode.Created, firstStatus);
+        var firstClaimId = firstJson.GetProperty("data").GetProperty("claimId").GetInt32();
+
+        var (secondStatus, _) = await _client.PostJsonAsync("/api/claims", new
+        {
+            foundItemId = foundId,
+            proofDescription = "Second claimant proof details are long enough.",
+            contactPhone = "+251900111222"
+        }, secondUser);
+        Assert.Equal(HttpStatusCode.Created, secondStatus);
+
+        var (approveStatus, approveJson) = await _client.PatchJsonAsync(
+            $"/api/officer/claims/{firstClaimId}/approve", null, officer);
+        Assert.Equal(HttpStatusCode.OK, approveStatus);
+        Assert.Equal(1, approveJson.GetProperty("data").GetProperty("autoRejectedCount").GetInt32());
+
+        var (_, activityJson) = await _client.GetJsonAsync("/api/my-activity", secondUser);
+        var rejectedClaim = activityJson.GetProperty("data").GetProperty("claims").EnumerateArray()
+            .First(c => c.GetProperty("foundItemId").GetInt32() == foundId);
+        Assert.Equal("Rejected", rejectedClaim.GetProperty("status").GetString());
+        Assert.Equal("Approved for another verified claimant.",
+            rejectedClaim.GetProperty("rejectionReason").GetString());
     }
 
     [Fact]

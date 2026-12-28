@@ -1,3 +1,5 @@
+using System.ComponentModel.DataAnnotations;
+
 namespace LostAndFound.Api.DTOs.Claims;
 
 /// <summary>
@@ -5,7 +7,8 @@ namespace LostAndFound.Api.DTOs.Claims;
 /// </summary>
 public class CreateClaimRequest
 {
-    /// <summary>Id of an Available found item.</summary>
+    /// <summary>Id of an Available found item (must be greater than 0).</summary>
+    [Range(1, int.MaxValue, ErrorMessage = "Found item id must be a positive number.")]
     public int FoundItemId { get; set; }
 
     /// <summary>Proof of ownership; required, 15 to 1000 characters.</summary>
@@ -24,4 +27,13 @@ public class ClaimSubmittedResponseDto
     public int FoundItemId { get; set; }
     public string Status { get; set; } = string.Empty;
     public DateTime SubmittedAt { get; set; }
+}
+
+/// <summary>
+/// Response payload for DELETE /api/claims/{id} (withdrawing a Pending claim).
+/// </summary>
+public class WithdrawnClaimResponseDto
+{
+    public int ClaimId { get; set; }
+    public int FoundItemId { get; set; }
 }

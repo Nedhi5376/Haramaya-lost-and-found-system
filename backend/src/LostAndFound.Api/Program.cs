@@ -1,4 +1,6 @@
+using System.IdentityModel.Tokens.Jwt;
 using System.Reflection;
+using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
 using LostAndFound.Api.Data;
@@ -30,6 +32,7 @@ builder.Services.AddScoped<ILostReportService, LostReportService>();
 builder.Services.AddScoped<IClaimService, ClaimService>();
 builder.Services.AddScoped<IReportService, ReportService>();
 builder.Services.AddScoped<IAdminService, AdminService>();
+builder.Services.AddScoped<IReferenceService, ReferenceService>();
 
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
@@ -49,6 +52,45 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
         // Keep 401/403 responses in the shared ApiResponse envelope (see docs/api-contract.md)
         options.Events = new JwtBearerEvents
         {
+            // Tokens are verified against the live account and role on every request, so
+            // deactivation, deletion, and role changes take effect immediately.
+            OnTokenValidated = async context =>
+            {
+                var principal = context.Principal;
+                var sub = principal?.FindFirstValue(JwtRegisteredClaimNames.Sub)
+                       ?? principal?.FindFirstValue(ClaimTypes.NameIdentifier);
+                if (!int.TryParse(sub, out var userId) || userId <= 0)
+                {
+                    context.Fail("Invalid user token.");
+                    return;
+                }
+
+                var db = context.HttpContext.RequestServices.GetRequiredService<AppDbContext>();
+                var user = await db.Users
+                    .AsNoTracking()
+                    .Include(u => u.Role)
+                    .FirstOrDefaultAsync(u => u.UserId == userId);
+
+                if (user is null || !user.IsActive)
+                {
+                    context.Fail("Account is inactive or no longer exists.");
+                    return;
+                }
+
+                if (principal?.Identity is ClaimsIdentity identity)
+                {
+                    var claims = principal.Claims
+                        .Where(c => c.Type != ClaimTypes.Role && c.Type != "role")
+                        .Select(c => new Claim(c.Type, c.Value, c.ValueType, c.Issuer, c.OriginalIssuer))
+                        .ToList();
+                    claims.Add(new Claim(ClaimTypes.Role, user.Role.RoleName));
+                    context.Principal = new ClaimsPrincipal(new ClaimsIdentity(
+                        claims,
+                        identity.AuthenticationType ?? JwtBearerDefaults.AuthenticationScheme,
+                        identity.NameClaimType,
+                        identity.RoleClaimType));
+                }
+            },
             OnChallenge = async context =>
             {
                 context.HandleResponse();
@@ -132,10 +174,24 @@ builder.Services.AddSwaggerGen(c =>
     var xmlFile = $"{Assembly.GetExecutingAssembly().GetName().Name}.xml";
     var xmlPath = Path.Combine(AppContext.BaseDirectory, xmlFile);
     if (File.Exists(xmlPath))
+    {
         c.IncludeXmlComments(xmlPath);
+        c.OperationFilter<SwaggerAuthorizationFilter>();
+    }
 });
 
 var app = builder.Build();
+
+// Fail fast on missing/invalid JWT configuration instead of throwing at first login/request.
+// Validated on the built app so test/overridden configuration sources are included.
+var jwtIssuer = app.Configuration["Jwt:Issuer"];
+var jwtAudience = app.Configuration["Jwt:Audience"];
+var jwtKey = app.Configuration["Jwt:Key"];
+if (string.IsNullOrWhiteSpace(jwtIssuer) || string.IsNullOrWhiteSpace(jwtAudience))
+    throw new InvalidOperationException("Jwt:Issuer and Jwt:Audience must be configured.");
+if (string.IsNullOrWhiteSpace(jwtKey) || Encoding.UTF8.GetByteCount(jwtKey) < 32)
+    throw new InvalidOperationException(
+        "Jwt:Key must be configured with at least 32 bytes (for example via dotnet user-secrets).");
 
 app.UseMiddleware<GlobalExceptionMiddleware>();
 

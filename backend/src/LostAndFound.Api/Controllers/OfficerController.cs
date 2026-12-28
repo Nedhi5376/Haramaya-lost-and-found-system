@@ -1,5 +1,3 @@
-using System.IdentityModel.Tokens.Jwt;
-using System.Security.Claims;
 using LostAndFound.Api.DTOs.Common;
 using LostAndFound.Api.DTOs.Officer;
 using LostAndFound.Api.Helpers;
@@ -10,7 +8,8 @@ using Microsoft.AspNetCore.Mvc;
 namespace LostAndFound.Api.Controllers;
 
 /// <summary>
-/// Officer-only workflows: verification (US-07), matching (US-08), claim review (US-10), handover (US-11).
+/// Officer-only workflows: verification (US-07), matching (US-08), claim review (US-10), handover (US-11),
+/// plus inventory, match records, and handover receipt history.
 /// </summary>
 [ApiController]
 [Route("api/officer")]
@@ -22,7 +21,7 @@ public class OfficerController : ControllerBase
     public OfficerController(IOfficerService officerService) => _officerService = officerService;
 
     /// <summary>
-    /// US-07: List found items awaiting verification.
+    /// US-07: List found items awaiting verification (oldest first).
     /// </summary>
     /// <remarks>Includes "privateDetails" for officer review only.</remarks>
     [HttpGet("found-items/pending")]
@@ -33,6 +32,43 @@ public class OfficerController : ControllerBase
     {
         var items = await _officerService.GetPendingFoundItemsAsync();
         return Ok(ApiResponse<List<PendingFoundItemDto>>.Ok(items, "Pending found items retrieved."));
+    }
+
+    /// <summary>
+    /// List officer inventory (all statuses) with optional status/keyword filters and pagination.
+    /// </summary>
+    /// <remarks>Returns officer-only fields such as privateDetails, storage bin, rejection note, and match/claim linkage.</remarks>
+    /// <param name="status">Optional exact status: Pending Verification, Available, Claimed, Returned, or Rejected.</param>
+    /// <param name="keyword">Optional case-insensitive match on title, public description, or reference code.</param>
+    /// <param name="page">1-based page number (default 1).</param>
+    /// <param name="pageSize">Items per page (default 12, maximum 100).</param>
+    [HttpGet("found-items")]
+    [ProducesResponseType(typeof(ApiResponse<PagedResult<OfficerFoundItemDto>>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> GetFoundItems(
+        [FromQuery] string? status,
+        [FromQuery] string? keyword,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = PaginationHelper.DefaultPageSize)
+    {
+        var result = await _officerService.GetFoundItemsAsync(status, keyword, page, pageSize);
+        return Ok(ApiResponse<PagedResult<OfficerFoundItemDto>>.Ok(result, "Found items retrieved."));
+    }
+
+    /// <summary>
+    /// Get one found item with full officer details regardless of status.
+    /// </summary>
+    [HttpGet("found-items/{id:int}")]
+    [ProducesResponseType(typeof(ApiResponse<OfficerFoundItemDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetFoundItemById(int id)
+    {
+        var item = await _officerService.GetFoundItemByIdAsync(id);
+        return Ok(ApiResponse<OfficerFoundItemDto>.Ok(item, "Found item retrieved."));
     }
 
     /// <summary>
@@ -48,8 +84,7 @@ public class OfficerController : ControllerBase
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> VerifyFoundItem(int id, [FromBody] VerifyFoundItemRequest request)
     {
-        var officerUserId = GetCurrentUserId();
-        var result = await _officerService.VerifyFoundItemAsync(id, officerUserId, request);
+        var result = await _officerService.VerifyFoundItemAsync(id, User.GetUserId(), request);
         return Ok(ApiResponse<VerifyFoundItemResponseDto>.Ok(result, "Found item verified and published."));
     }
 
@@ -66,20 +101,20 @@ public class OfficerController : ControllerBase
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> RejectFoundItem(int id, [FromBody] RejectFoundItemRequest request)
     {
-        var officerUserId = GetCurrentUserId();
-        var result = await _officerService.RejectFoundItemAsync(id, officerUserId, request);
+        var result = await _officerService.RejectFoundItemAsync(id, User.GetUserId(), request);
         return Ok(ApiResponse<RejectFoundItemResponseDto>.Ok(result, "Found item rejected."));
     }
 
     /// <summary>
-    /// US-08: Get ranked suggested matches for a found item.
+    /// US-08: Get ranked suggested matches for an unmatched Available found item.
     /// </summary>
-    /// <remarks>Ranks Open lost reports in the same category by location match and date proximity.</remarks>
+    /// <remarks>Ranks Open unmatched lost reports in the same category by location match and date proximity.</remarks>
     [HttpGet("found-items/{id:int}/suggested-matches")]
     [ProducesResponseType(typeof(ApiResponse<List<SuggestedMatchDto>>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> GetSuggestedMatches(int id)
     {
         var matches = await _officerService.GetSuggestedMatchesAsync(id);
@@ -92,16 +127,47 @@ public class OfficerController : ControllerBase
     /// <remarks>Sets the lost report status to "Matched". Both records must be unmatched.</remarks>
     [HttpPost("matches")]
     [ProducesResponseType(typeof(ApiResponse<MatchResponseDto>), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> ConfirmMatch([FromBody] ConfirmMatchRequest request)
     {
-        var officerUserId = GetCurrentUserId();
-        var result = await _officerService.ConfirmMatchAsync(officerUserId, request);
+        var result = await _officerService.ConfirmMatchAsync(User.GetUserId(), request);
         return StatusCode(StatusCodes.Status201Created,
             ApiResponse<MatchResponseDto>.Ok(result, "Match confirmed successfully."));
+    }
+
+    /// <summary>
+    /// List confirmed matches with pagination.
+    /// </summary>
+    /// <param name="page">1-based page number (default 1).</param>
+    /// <param name="pageSize">Items per page (default 12, maximum 100).</param>
+    [HttpGet("matches")]
+    [ProducesResponseType(typeof(ApiResponse<PagedResult<MatchDetailDto>>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> GetMatches(
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = PaginationHelper.DefaultPageSize)
+    {
+        var result = await _officerService.GetMatchesAsync(page, pageSize);
+        return Ok(ApiResponse<PagedResult<MatchDetailDto>>.Ok(result, "Matches retrieved."));
+    }
+
+    /// <summary>
+    /// Get one match record by id.
+    /// </summary>
+    [HttpGet("matches/{id:int}")]
+    [ProducesResponseType(typeof(ApiResponse<MatchDetailDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetMatchById(int id)
+    {
+        var match = await _officerService.GetMatchByIdAsync(id);
+        return Ok(ApiResponse<MatchDetailDto>.Ok(match, "Match retrieved."));
     }
 
     /// <summary>
@@ -119,6 +185,20 @@ public class OfficerController : ControllerBase
     }
 
     /// <summary>
+    /// List approved claims, optionally limited to claims still awaiting handover.
+    /// </summary>
+    /// <param name="readyOnly">When true, returns only approved claims with no handover recorded yet. Default false returns all approved claims with isHandedOver/handoverId/handedOverAt.</param>
+    [HttpGet("claims/approved")]
+    [ProducesResponseType(typeof(ApiResponse<List<ApprovedClaimDto>>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> GetApprovedClaims([FromQuery] bool readyOnly = false)
+    {
+        var claims = await _officerService.GetApprovedClaimsAsync(readyOnly);
+        return Ok(ApiResponse<List<ApprovedClaimDto>>.Ok(claims, "Approved claims retrieved."));
+    }
+
+    /// <summary>
     /// US-10: Approve a pending claim.
     /// </summary>
     /// <remarks>Marks the item "Claimed" and auto-rejects all other pending claims for that item.</remarks>
@@ -130,8 +210,7 @@ public class OfficerController : ControllerBase
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> ApproveClaim(int id)
     {
-        var officerUserId = GetCurrentUserId();
-        var result = await _officerService.ApproveClaimAsync(id, officerUserId);
+        var result = await _officerService.ApproveClaimAsync(id, User.GetUserId());
         return Ok(ApiResponse<ApproveClaimResponseDto>.Ok(result, "Claim approved and other pending claims rejected."));
     }
 
@@ -147,15 +226,14 @@ public class OfficerController : ControllerBase
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> RejectClaim(int id, [FromBody] RejectClaimRequest request)
     {
-        var officerUserId = GetCurrentUserId();
-        var result = await _officerService.RejectClaimAsync(id, officerUserId, request);
+        var result = await _officerService.RejectClaimAsync(id, User.GetUserId(), request);
         return Ok(ApiResponse<RejectClaimResponseDto>.Ok(result, "Claim rejected."));
     }
 
     /// <summary>
     /// US-11: Record item handover to an approved claimant.
     /// </summary>
-    /// <remarks>Marks the found item "Returned" and, if matched, resolves the linked lost report.</remarks>
+    /// <remarks>Marks the found item "Returned" and, if matched, resolves the linked lost report. Returns the full receipt (ID document number masked).</remarks>
     [HttpPost("handovers")]
     [ProducesResponseType(typeof(ApiResponse<HandoverResponseDto>), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
@@ -165,18 +243,39 @@ public class OfficerController : ControllerBase
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> RecordHandover([FromBody] RecordHandoverRequest request)
     {
-        var officerUserId = GetCurrentUserId();
-        var result = await _officerService.RecordHandoverAsync(officerUserId, request);
+        var result = await _officerService.RecordHandoverAsync(User.GetUserId(), request);
         return StatusCode(StatusCodes.Status201Created,
             ApiResponse<HandoverResponseDto>.Ok(result, "Item handover recorded successfully."));
     }
 
-    private int GetCurrentUserId()
+    /// <summary>
+    /// List recorded handovers (history/receipts) with pagination, newest first.
+    /// </summary>
+    /// <param name="page">1-based page number (default 1).</param>
+    /// <param name="pageSize">Items per page (default 12, maximum 100).</param>
+    [HttpGet("handovers")]
+    [ProducesResponseType(typeof(ApiResponse<PagedResult<HandoverResponseDto>>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> GetHandovers(
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = PaginationHelper.DefaultPageSize)
     {
-        var sub = User.FindFirstValue(JwtRegisteredClaimNames.Sub)
-               ?? User.FindFirstValue(ClaimTypes.NameIdentifier);
-        if (!int.TryParse(sub, out var userId))
-            throw new AppException("Invalid user token.", StatusCodes.Status401Unauthorized);
-        return userId;
+        var result = await _officerService.GetHandoversAsync(page, pageSize);
+        return Ok(ApiResponse<PagedResult<HandoverResponseDto>>.Ok(result, "Handovers retrieved."));
+    }
+
+    /// <summary>
+    /// Get one handover receipt by id (ID document number is masked).
+    /// </summary>
+    [HttpGet("handovers/{id:int}")]
+    [ProducesResponseType(typeof(ApiResponse<HandoverResponseDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetHandoverById(int id)
+    {
+        var handover = await _officerService.GetHandoverByIdAsync(id);
+        return Ok(ApiResponse<HandoverResponseDto>.Ok(handover, "Handover receipt retrieved."));
     }
 }

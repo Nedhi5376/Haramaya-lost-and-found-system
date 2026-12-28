@@ -16,4 +16,9 @@ public class PagedResult<T>
 
     /// <summary>Effective page size used for this response.</summary>
     public int PageSize { get; set; }
+
+    /// <summary>Total number of pages available for the current pageSize (0 when there are no records).</summary>
+    public int TotalPages => PageSize <= 0 || TotalCount <= 0
+        ? 0
+        : (int)Math.Ceiling(TotalCount / (double)PageSize);
 }

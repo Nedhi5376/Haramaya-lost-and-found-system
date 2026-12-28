@@ -1,0 +1,214 @@
+# Backend Gap Analysis — Modules, Fixes & Remaining Risks
+
+**Project:** Haramaya University — Lost & Found Item Management System (Group 20)  
+**Scope:** `backend/src/LostAndFound.Api` compared against `docs/api-contract.md`, `backend/README.md`, `docs/backend-modules.md`, and the frontend branch (`origin/frontend`).  
+**Date:** 2026-12-28  
+**Status:** Module-by-module review + P0/P1 fixes implemented. `dotnet build`: **0 warnings / 0 errors**; `dotnet test`: **34/34 passed**; Swagger exposes **50 operations**.
+
+> **Summary:** All 14 user stories remain implemented on the original 9-table schema (no migration/status changes). This pass closed the critical integration and security gaps: reference-data read endpoints, date/id validation, live token revalidation, detail/list/inventory/match/approved-claim/handover endpoints, matched-item reservation, pending found edit/withdraw, claim withdrawal, handover receipts with masked IDs, upload magic-byte checks, pagination metadata, and admin user creation/reset/roles. Remaining items are mostly product-completeness/hardening backlog (audit log, notifications, exports, unmatch, found photos, rate limiting) and are listed below with clear status.
+
+---
+
+## 1. Critical Blockers — Fixed & Verified
+
+| # | Original Finding | Status | Fix & Verification |
+| :-: | :--- | :--- | :--- |
+| **G-01** | No category/location list for non-admins | **Fixed** | Added `GET /api/reference/categories` and `GET /api/reference/locations` (any authenticated role, active rows only). Verified in `P0FixesTests.ReferenceData_RequiresAuth_AndReturnsOnlyActiveOptions` and Swagger test. |
+| **G-02** | Missing date accepted as `0001-01-01`; zero ids ineffective | **Fixed** | `DateLost`/`DateFound` changed to nullable `DateOnly?` with `[Required]`; positive-id `[Range]` added across report, claim, match, and handover DTOs; services also reject missing dates. Verified in `P0FixesTests.MissingDatesAndIds_Return400ValidationEnvelope` (JSON + multipart + edit + zero claim id). |
+| **G-03** | Deactivated/demoted users keep privileges until JWT expiry | **Fixed** | `JwtBearerEvents.OnTokenValidated` loads live user + role on every request; inactive/missing user fails auth (`401`); active principal rebuilt with current DB role (`403` immediately after demotion). Verified in `P0FixesTests.TokenRevalidation_DeactivationAndRoleChangeTakeEffectImmediately`. |
+| **G-04** | No approved-claim queue, handover history, or receipt | **Fixed** | Added `GET /api/officer/claims/approved?readyOnly=`, `GET /api/officer/handovers?page=&pageSize=`, `GET /api/officer/handovers/{id}`; `HandoverResponseDto` expanded with claimant/item/lost-report/notes/receipt fields and masked `idDocumentNumberMasked`. Verified in `OfficerWorkflowTests.FullFlow_...` (includes history/detail/masking). |
+| **G-05** | Claim state stale after handover | **Fixed (derived fields, no schema change)** | `Claim.status` remains `Approved`; handover exposed via `isHandedOver`, `handoverId`, `handedOverAt` in `MyActivity` and approved-claims list; `MyActivity` hides `storageBinCode`/`pickupInstructions` once handed over. Verified in `OfficerWorkflowTests.FullFlow_...`. |
+| **G-06** | Missing read/detail/list endpoints for UI | **Fixed** | Added `GET /api/lost-reports`, `GET /api/lost-reports/{id}`, `GET /api/found-items/{id}`, `GET /api/officer/found-items` (+ status/keyword/pagination), `GET /api/officer/found-items/{id}`, `GET /api/officer/matches`, `GET /api/officer/matches/{id}`. Verified in `P0FixesTests` and Swagger test. |
+| **G-07** | Matched item claimable by any user | **Fixed** | `ClaimService` blocks self-claims (`FoundByUserId == claimant`) and non-owner claims on matched items (`"This found item is reserved for the reporter of its matched lost report."`); approval path enforces the same rule. Verified in `OfficerWorkflowTests` and `P0FixesTests.MatchedItemClaim_IsReservedForLostReportOwner_AndPhoneIsValidated`. |
+
+### Additional Fixes Implemented This Pass
+
+| Area | Fix |
+| :--- | :--- |
+| Auth/accounts | Added `GET/PATCH /api/auth/me`, `POST /api/auth/change-password`; password max 72 chars; phone regex validation; JWT config fail-fast (`Jwt:Issuer`/`Audience`/`Key` ≥ 32 bytes); concurrent duplicate register `409`; `User.GetUserId()` helper. Verified in `P0FixesTests.ProfileAndPassword_...` and `AuthTests`. |
+| Found-item lifecycle | Reporter can `PUT`/`DELETE` own `Pending Verification` found item; `FoundItemResponseDto` includes `categoryName`/`locationName`; public detail returns `Available` only and never `privateDetails`. Verified in `P0FixesTests.FoundItemDetail_UpdateWithdraw_AndOfficerInventory`. |
+| Lost-report lifecycle | List/detail owner-only with status filter + pagination; update/cancel messages clarified; `dateLost` nullable validation. Verified in `P0FixesTests.LostReportListAndDetail_OwnerOnly_WithPagination`. |
+| Search | Added `sort` (`newest`/`oldest`/`title`/`reference`), keyword max 100, public detail, `totalPages`; safe huge-page handling. Verified in existing `ReportingTests` + `P0FixesTests`. |
+| Matching | Suggested matches restricted to unmatched `Available` item (`409` otherwise); match records list/detail. Verified in `P0FixesTests.SuggestedMatches_...`. |
+| Claims | Pending claim withdrawal `DELETE /api/claims/{id}`; phone format validation; SQLite UNIQUE-only `409` mapping; matched reservation + self-claim guard. Verified in `P0FixesTests.ClaimWithdraw_...` and `OfficerWorkflowTests.ApproveClaim_AutoRejectsOtherPendingClaims`. |
+| Handover | Full receipt DTO, history/detail endpoints, raw ID number never returned (masked `"****"` + last 4 chars), UNIQUE-only conflict mapping. Verified in `OfficerWorkflowTests.FullFlow_...`. |
+| Dashboard | Richer lost/found/claim rows (`description`, `photoUrl`, match linkage, `rejectionNote`, item category/location/date, handover fields); status-aware `matchNotice`. Verified in `OfficerWorkflowTests.FullFlow_...`. |
+| Admin users/roles | `GET /api/admin/roles`, `POST /api/admin/users`, `POST /api/admin/users/{id}/reset-password`; user list `search`/`roleId`/`isActive` filters; update requires at least one field and runs transactionally; duplicate create race `409`. Verified in `P0FixesTests.AdminUsers_...`. |
+| Admin reference | Update allows name and/or `isActive` (empty update `400`); duplicate race handling via UNIQUE violation check. Verified by existing `AdminAndReportsTests` + `P0FixesTests`. |
+| Uploads | Lost-report photos validate JPEG/PNG magic bytes in addition to content type/size. Verified in `P0FixesTests.SuggestedMatches_...`. |
+| Pagination | Shared `PaginationHelper` (`page >= 1`, pageSize 1–100 default 12, safe skip overflow) and `PagedResult.TotalPages`; applied to found search, lost-reports list, officer inventory, matches, handovers. Verified in `P0FixesTests` (including `page=2147483647`). |
+| Errors | SQLite UNIQUE detection helper; duplicate create races map to `409`; Swagger access/role notes via `SwaggerAuthorizationFilter`; XML docs on new DTO/controller members. `dotnet build` 0 warnings. |
+
+---
+
+## 2. Module-by-Module Status
+
+### 2.1 Authentication & Accounts — US-01, US-02
+**Fixed:** live user/role revalidation, profile GET/PATCH, change password, password max 72, phone validation, duplicate race 409, JWT fail-fast, normal 401/403 envelopes.
+**Remaining / Deferred:**
+- No forgot/reset password flow for users (admin reset exists), email verification, refresh-token rotation, logout/blacklist.
+- No login/registration rate limiting or account lockout/brute-force protection.
+- No forced password change for default seeded admin password `ChangeMe@123` or admin-created temporary passwords.
+- No university-domain (`@haramaya.edu.et`) restriction confirmed; currently any valid email allowed.
+- Token remains stateless JWT (24h); live DB check mitigates revocation but every request hits DB.
+
+### 2.2 Lost Report Creation — US-03
+**Fixed:** missing `dateLost` rejected `400`; zero/missing category/location ids rejected; magic-byte photo validation; reference validation shared; reference-code retry.
+**Remaining / Deferred:**
+- `/uploads` static files remain unauthenticated (no signed URL/auth download; no orphan cleanup when report cancelled; no image dimension/pixel-bomb check).
+- Timezone uses `DateOnly.FromDateTime(DateTime.UtcNow)` while server-local `DateTime.Today` not used; confirm UTC/Addis Ababa day boundary policy.
+- No duplicate-report detection or per-user report rate limits.
+- No lost-report photo replace/remove on edit.
+
+### 2.3 Found Item Creation — US-04
+**Fixed:** missing `dateFound` rejected; ids validated; response includes `categoryName`/`locationName`; pending edit/withdraw added.
+**Remaining / Deferred:**
+- No found-item photo upload (SRS/UI may expect photos).
+- No officer intake metadata editing (received date/time/place, private notes edit) beyond verify bin/reject note.
+- No duplicate/spam detection.
+
+### 2.4 Lost Report Edit, Cancel & View — US-05
+**Fixed:** owner-only list/detail; edit/cancel nullable date validation; clearer messages; matching info in detail.
+**Remaining / Deferred:**
+- No restore/reopen cancelled/resolved report; no delete endpoint.
+- No optimistic concurrency token (`RowVersion`); concurrent officer match vs owner edit relies on SQLite write serialization.
+- No photo replace/remove on edit.
+
+### 2.5 Found Item Search & Reporter Pending Management — US-06
+**Fixed:** public detail; sort options; keyword length cap; `totalPages`; safe pagination; pending reporter edit/withdraw; reference options available via `/api/reference/*`.
+**Remaining / Deferred:**
+- Only `Available` items in public search; users see own pending/rejected via `/api/my-activity` and can edit/withdraw pending.
+- Keyword search uses `ToLower()` (SQLite ASCII/basic case-insensitivity); Amharic/Afaan Oromo behavior should be validated; no full-text/similarity search.
+- Matched items still show `Available` publicly (intentional reservation rule documented in contract).
+- Still no unauthenticated browsing (contract says authenticated only; confirm if intended).
+- No found-item photo URL (no photo upload).
+
+### 2.6 Officer Verification & Inventory — US-07
+**Fixed:** inventory list by status + keyword + pagination; officer detail for any status with `privateDetails`, bin, rejection note, match/claim/handover linkage.
+**Remaining / Deferred:**
+- `GET /api/officer/found-items/pending` remains unpaginated (legacy queue endpoint; new inventory endpoint is paginated).
+- No revert/reopen after verify/reject; no rejection notification to reporter.
+- Verify accepts any bin string; no bins master list or uniqueness.
+- No event/audit history of who verified/rejected beyond latest checker fields.
+- No found-item photo/evidence upload.
+
+### 2.7 Matching — US-08
+**Fixed:** suggestions require unmatched `Available` item; match records list/detail; reservation rule; positive-id validation; duplicate/unmatched conflicts clarified.
+**Remaining / Deferred:**
+- Suggestions only consider same category, location, date; no title/keyword similarity (confirm baseline requirement).
+- No unmatch/revert endpoint; mistaken match is still final.
+- Suggestions list unpaginated (typically small same-category set).
+- No notification to lost-report owner when matched.
+
+### 2.8 Claims Submission — US-09
+**Fixed:** self-claim blocked; matched-item reservation enforced; phone format validation; positive id validation; pending claim withdrawal; SQLite UNIQUE-only conflict mapping.
+**Remaining / Deferred:**
+- No claim edit (withdraw + resubmit covers correction) or claim detail endpoint beyond `my-activity`.
+- No notifications to officers/claimants; no claim submission rate limiting.
+- Claim stays `Approved` after handover (derived `isHandedOver` fields documented for frontend).
+
+### 2.9 Claim Review — US-10
+**Fixed:** approved-claim queue (`readyOnly`); reservation enforcement; handover-aware fields; auto-reject others still works.
+**Remaining / Deferred:**
+- Pending/approved claim lists unpaginated.
+- No "request more evidence" flow; no reviewer notes beyond rejection reason.
+- No notifications on decision; no audit log of officer decisions beyond latest reviewer fields.
+- No expiry/release of a `Claimed` item if claimant never collects.
+- No optimistic concurrency token; unique approved-claim index + transaction guard concurrency.
+
+### 2.10 Handover — US-11
+**Fixed:** full receipt DTO/history/detail; masked ID number; UNIQUE-only conflict mapping; linked lost report resolution unchanged.
+**Remaining / Deferred:**
+- Raw `IdDocumentNumber` still stored plaintext in SQLite (PII); mask in API only. Consider encryption/retention policy.
+- No void/correct handover endpoint; no PDF/print endpoint (frontend can print receipt data).
+- No claimant notification/receipt delivery (email/SMS).
+- Matched-item reservation now prevents handing over to the wrong lost report owner.
+
+### 2.11 Personal Activity Dashboard — US-12
+**Fixed:** richer rows (lost description/photo/match info/updatedAt; found rejection note; claim item reference/category/location/date); status-aware match notice; post-handover handover fields and hidden pickup fields.
+**Remaining / Deferred:**
+- Still unpaginated/unfiltered (loads entire user history in one response).
+- No profile section here (profile endpoints exist separately).
+- No notifications list endpoint (bell remains mock/planned).
+
+### 2.12 Admin Reference Data & Options — US-13
+**Fixed:** read-only active reference endpoints for all roles; update allows name and/or `isActive`; duplicate race `409`; Swagger docs updated.
+**Remaining / Deferred:**
+- Admin lists unpaginated/no search/sort; no usage counts or audit history; no guard against deactivating all categories/locations (not necessarily required).
+- No `createdBy` tracking on reference rows.
+
+### 2.13 Admin Users — US-13
+**Fixed:** create user with role, roles list, list filters, reset password, empty PATCH validation, last-admin guard transactional, live token invalidation.
+**Remaining / Deferred:**
+- No delete user endpoint (deactivate covers), no single-user GET; no audit log; no forced password change on next login; list unpaginated.
+- Admin-created temporary password returned nowhere (admin communicates out-of-band); no email invite.
+- Self-modification allowed when another active admin exists (acceptable; consider blocking).
+
+### 2.14 Reports — US-14
+**Remaining / Deferred (unchanged this pass):**
+- Only `GET /api/reports/summary`; no CSV/PDF export, monthly trends, per-status/per-claim/handover/rejected detail reports, or officer performance metrics.
+- In-memory aggregation acceptable at demo scale; push to DB aggregates later.
+- Aging list ignores date range by design (documented).
+- Timezone basis and extreme date ranges not hardened.
+
+### 2.15 Cross-Cutting / Platform
+**Fixed:** consistent pagination helper on main lists; SQLite UNIQUE detection for new create/update paths; Swagger XML docs + access role notes; startup JWT validation; live token checks; magic-byte uploads; tests expanded to 34.
+
+**Remaining / Deferred:**
+
+| Area | Remaining Gap | Action / Status |
+| :--- | :--- | :--- |
+| **Database baseline** | Runtime SQLite vs root README/Deliverable 2 SQL Server | Deployment decision pending; docs note SQLite local; keep 9-table baseline |
+| **Notifications** | No table/endpoint/email/SMS; frontend bell + mock notices | P1: add notifications module/contract or keep UI clearly marked mock |
+| **Audit log** | No audit table/endpoint; frontend Admin AuditLog screen | P1: add audit module (would add table → schema change needs approval) |
+| **Uploads** | `/uploads` public, no cleanup/AV, no found photos, no photo edit | Harden with authenticated download/cleanup; found photos & edit are P1 features |
+| **Rate limiting / abuse** | No login/registration/claim/report rate limits or lockout | P2 production hardening |
+| **CORS / transport** | `AllowAnyOrigin`; no HTTPS/HSTS/security headers | Restrict to frontend origin; enforce HTTPS in deployment |
+| **Observability** | Console logging only; no health endpoint/metrics/correlation IDs | Add `/health`, structured logs |
+| **Report features** | No exports/trends/detailed reports | P1 product feature |
+| **Unmatch / lifecycle reversals** | No unmatch, reject reopen, report restore | Confirm with SRS before contract change |
+| **Concurrency** | SQLite serializes writes; no explicit optimistic concurrency tokens on report/claim edits | Monitor; add tokens if moving to SQL Server |
+| **CI/testing** | 34 integration tests pass; no unit tests or CI workflow | Add `.github/workflows` (`dotnet build`, `dotnet test`) + unit tests |
+| **Frontend alignment** | Frontend still on mock API for many screens; status/field mismatches (e.g., mock `LF-`/`FF-` vs `LR-`/`FI-`, `Completed` vs `isHandedOver`) | Use `docs/api-contract.md` §6 Frontend Integration Notes; approve changes with Nedhi before merging |
+
+---
+
+## 3. Prioritized Remaining Backlog
+
+### P1 — Product Completeness
+1. **Audit log module** (`AuditEvents` table + admin query) — requires schema/contract approval; writes for report/intake/match/claim/handover/account events.
+2. **Notifications module** (`Notifications` table + `GET /api/notifications`, mark read) — creation on claim/match/review/handover/rejection; optional email/SMS.
+3. **Found-item photos** + **lost-report photo replace/remove on edit** + orphan cleanup/authenticated download.
+4. **Officer intake metadata edit** (private details, received date/time/place) and **revert/reopen rejected** flow.
+5. **Match unmatch/rematch** with audit trail and notification to lost-report owner.
+6. **Report expansion/export**: CSV/PDF, monthly trends, status/claim/officer breakdowns, DB-side aggregation.
+7. **Approve/reject claim notifications** and optional "request more evidence" flow.
+8. **Pagination/filtering** on `my-activity`, pending claim/queue lists, admin lists if data grows.
+
+### P2 — Hardening / Operations
+9. Rate limiting, account lockout, refresh tokens/revocation, logout; restrict CORS; HTTPS/HSTS/security headers; security headers middleware.
+10. Password force-change for seeded/administrator-set passwords; optional email verification/forgot-password.
+11. Encrypt/protect stored handover ID numbers; retention/cleanup policy.
+12. Health checks, structured logging/correlation IDs, metrics; CI workflow with build/test; unit tests for service edge cases.
+13. Timezone policy (UTC vs Addis Ababa) for date-only validations/reports; keyword search behavior for non-ASCII languages.
+14. SQL Server deployment path/migration decision; align root README baseline.
+
+---
+
+## 4. Verification Snapshot
+
+- `dotnet build` (backend solution): **0 warnings, 0 errors**.
+- `dotnet test`: **34 passed, 0 failed** (13s), isolated temp SQLite DB per test class.
+- Swagger `/swagger/v1/swagger.json`: **50 operations**, new endpoints present, `**Access:**` descriptions injected.
+- Verified runtime behaviors (see `P0FixesTests`, `OfficerWorkflowTests`, `AuthTests`, `ReportingTests`, `AdminAndReportsTests`):
+  - Reference endpoints require auth and exclude inactive rows.
+  - Missing dates/zero ids return `400` validation envelope.
+  - Deactivated token → `401`; demoted officer token → `403` while campus endpoints still work.
+  - Owner-only lost list/detail, pagination `totalPages`, huge page safe.
+  - Pending found detail hidden publicly; reporter edit/withdraw; officer inventory/detail includes `privateDetails`; edited response omits it.
+  - Matched-item reservation + self-claim block + phone validation.
+  - Suggested matches reject non-Available item; spoofed PNG bytes rejected.
+  - Claim withdrawal own/pending only; approved cannot be withdrawn; resubmission works.
+  - Auth profile/change-password validation; admin create/filter/reset-password works.
+  - Handover full receipt masked ID; history/detail; MyActivity post-handover fields; approved-claim queue.
+- See [`api-contract.md`](./api-contract.md) for the authoritative request/response contract and §6 Frontend Integration Notes.

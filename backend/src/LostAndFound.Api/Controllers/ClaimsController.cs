@@ -1,5 +1,3 @@
-using System.IdentityModel.Tokens.Jwt;
-using System.Security.Claims;
 using LostAndFound.Api.DTOs.Claims;
 using LostAndFound.Api.DTOs.Common;
 using LostAndFound.Api.Helpers;
@@ -10,7 +8,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace LostAndFound.Api.Controllers;
 
 /// <summary>
-/// US-09: Campus User ownership claim submission.
+/// US-09: Campus User ownership claim submission and withdrawal.
 /// </summary>
 [ApiController]
 [Route("api/claims")]
@@ -24,7 +22,10 @@ public class ClaimsController : ControllerBase
     /// <summary>
     /// US-09: Submit an ownership claim for an Available found item.
     /// </summary>
-    /// <remarks>Each Campus User may have only one active (Pending or Approved) claim per item.</remarks>
+    /// <remarks>
+    /// Each Campus User may have only one active (Pending or Approved) claim per item.
+    /// Users cannot claim items they reported as found, and a matched item is reserved for the reporter of its matched lost report.
+    /// </remarks>
     [HttpPost]
     [ProducesResponseType(typeof(ApiResponse<ClaimSubmittedResponseDto>), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
@@ -34,18 +35,25 @@ public class ClaimsController : ControllerBase
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> SubmitClaim([FromBody] CreateClaimRequest request)
     {
-        var userId = GetCurrentUserId();
-        var result = await _claimService.SubmitClaimAsync(userId, request);
+        var result = await _claimService.SubmitClaimAsync(User.GetUserId(), request);
+
         return StatusCode(StatusCodes.Status201Created,
             ApiResponse<ClaimSubmittedResponseDto>.Ok(result, "Claim submitted successfully."));
     }
 
-    private int GetCurrentUserId()
+    /// <summary>
+    /// Withdraw the caller's own Pending claim before it is reviewed.
+    /// </summary>
+    /// <remarks>Only Pending claims can be withdrawn. Approved or Rejected claims stay in history.</remarks>
+    [HttpDelete("{id:int}")]
+    [ProducesResponseType(typeof(ApiResponse<WithdrawnClaimResponseDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> WithdrawClaim(int id)
     {
-        var sub = User.FindFirstValue(JwtRegisteredClaimNames.Sub)
-               ?? User.FindFirstValue(ClaimTypes.NameIdentifier);
-        if (!int.TryParse(sub, out var userId))
-            throw new AppException("Invalid user token.", StatusCodes.Status401Unauthorized);
-        return userId;
+        var result = await _claimService.WithdrawClaimAsync(id, User.GetUserId());
+        return Ok(ApiResponse<WithdrawnClaimResponseDto>.Ok(result, "Claim withdrawn successfully."));
     }
 }

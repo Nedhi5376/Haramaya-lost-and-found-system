@@ -34,6 +34,24 @@ internal static class TestHelpers
     public static Task<string> LoginChaltuAsync(this HttpClient client)
         => client.LoginAsync(ChaltuEmail, DemoPassword);
 
+    public static async Task<(int UserId, string Email, string Token)> RegisterAndLoginCampusAsync(
+        this HttpClient client, string fullName = "Extra Campus User")
+    {
+        var email = $"extra.{Guid.NewGuid():N}@haramaya.edu.et";
+        const string password = "Password123!";
+        var (status, json) = await client.PostJsonAsync("/api/auth/register", new
+        {
+            fullName,
+            email,
+            phoneNumber = "+251900777888",
+            password
+        });
+        Assert.Equal(HttpStatusCode.Created, status);
+        var userId = json.GetProperty("data").GetProperty("userId").GetInt32();
+        var token = await client.LoginAsync(email, password);
+        return (userId, email, token);
+    }
+
     public static Task<(HttpStatusCode Status, JsonElement Json)> GetJsonAsync(
         this HttpClient client, string url, string? token = null)
         => client.SendJsonAsync(HttpMethod.Get, url, null, token);
