@@ -62,7 +62,7 @@ public class ReportingService : IReportingService
 
         var report = new LostReport
         {
-            ReferenceCode = ReferenceCodeHelper.GenerateLostReportCode(),
+            ReferenceCode = await GenerateUniqueLostReportCodeAsync(),
             ReporterUserId = userId,
             CategoryId = request.CategoryId,
             LocationId = request.LocationId,
@@ -113,7 +113,7 @@ public class ReportingService : IReportingService
 
         var item = new FoundItem
         {
-            ReferenceCode = ReferenceCodeHelper.GenerateFoundItemCode(),
+            ReferenceCode = await GenerateUniqueFoundItemCodeAsync(),
             FoundByUserId = userId,
             CategoryId = request.CategoryId,
             LocationId = request.LocationId,
@@ -142,6 +142,28 @@ public class ReportingService : IReportingService
             Status = item.Status,
             CreatedAt = item.CreatedAt
         };
+    }
+
+    private async Task<string> GenerateUniqueLostReportCodeAsync()
+    {
+        for (var attempt = 0; attempt < 10; attempt++)
+        {
+            var code = ReferenceCodeHelper.GenerateLostReportCode();
+            if (!await _db.LostReports.AnyAsync(lr => lr.ReferenceCode == code))
+                return code;
+        }
+        throw new AppException("Could not generate a unique reference code. Please try again.", StatusCodes.Status500InternalServerError);
+    }
+
+    private async Task<string> GenerateUniqueFoundItemCodeAsync()
+    {
+        for (var attempt = 0; attempt < 10; attempt++)
+        {
+            var code = ReferenceCodeHelper.GenerateFoundItemCode();
+            if (!await _db.FoundItems.AnyAsync(fi => fi.ReferenceCode == code))
+                return code;
+        }
+        throw new AppException("Could not generate a unique reference code. Please try again.", StatusCodes.Status500InternalServerError);
     }
 
     private async Task EnsureActiveReferencesAsync(int categoryId, int locationId)

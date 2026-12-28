@@ -9,16 +9,29 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace LostAndFound.Api.Controllers;
 
+/// <summary>
+/// US-09: Campus User ownership claim submission.
+/// </summary>
 [ApiController]
 [Route("api/claims")]
-[Authorize]
+[Authorize(Roles = "Campus User")]
 public class ClaimsController : ControllerBase
 {
     private readonly IClaimService _claimService;
 
     public ClaimsController(IClaimService claimService) => _claimService = claimService;
 
+    /// <summary>
+    /// US-09: Submit an ownership claim for an Available found item.
+    /// </summary>
+    /// <remarks>Each Campus User may have only one active (Pending or Approved) claim per item.</remarks>
     [HttpPost]
+    [ProducesResponseType(typeof(ApiResponse<ClaimSubmittedResponseDto>), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> SubmitClaim([FromBody] CreateClaimRequest request)
     {
         var userId = GetCurrentUserId();

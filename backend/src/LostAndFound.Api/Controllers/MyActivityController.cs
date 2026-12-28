@@ -9,6 +9,9 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace LostAndFound.Api.Controllers;
 
+/// <summary>
+/// US-12: personal 3-tab activity dashboard for the logged-in user.
+/// </summary>
 [ApiController]
 [Route("api/my-activity")]
 [Authorize]
@@ -19,7 +22,13 @@ public class MyActivityController : ControllerBase
     public MyActivityController(IMyActivityService myActivityService)
         => _myActivityService = myActivityService;
 
+    /// <summary>
+    /// US-12: Get the caller's lost reports, found reports, and claims.
+    /// </summary>
+    /// <remarks>Only records owned by the authenticated caller are returned. "privateDetails" is never returned.</remarks>
     [HttpGet]
+    [ProducesResponseType(typeof(ApiResponse<MyActivityResponseDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status401Unauthorized)]
     public async Task<IActionResult> GetMyActivity()
     {
         var sub = User.FindFirstValue(JwtRegisteredClaimNames.Sub)

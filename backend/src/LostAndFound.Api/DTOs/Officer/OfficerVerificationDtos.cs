@@ -1,5 +1,8 @@
 namespace LostAndFound.Api.DTOs.Officer;
 
+/// <summary>
+/// US-07 pending verification queue row (officer only; includes privateDetails).
+/// </summary>
 public class PendingFoundItemDto
 {
     public int FoundItemId { get; set; }
@@ -18,11 +21,18 @@ public class PendingFoundItemDto
     public DateTime CreatedAt { get; set; }
 }
 
+/// <summary>
+/// US-07 verify request body.
+/// </summary>
 public class VerifyFoundItemRequest
 {
+    /// <summary>Storage bin/location code where the item is kept; required, max 40 characters.</summary>
     public string? StorageBinCode { get; set; }
 }
 
+/// <summary>
+/// US-07 verify response payload.
+/// </summary>
 public class VerifyFoundItemResponseDto
 {
     public int FoundItemId { get; set; }
@@ -32,11 +42,18 @@ public class VerifyFoundItemResponseDto
     public DateTime CheckedAt { get; set; }
 }
 
+/// <summary>
+/// US-07 reject request body.
+/// </summary>
 public class RejectFoundItemRequest
 {
+    /// <summary>Reason the item is rejected; required, max 500 characters.</summary>
     public string? RejectionNote { get; set; }
 }
 
+/// <summary>
+/// US-07 reject response payload.
+/// </summary>
 public class RejectFoundItemResponseDto
 {
     public int FoundItemId { get; set; }
