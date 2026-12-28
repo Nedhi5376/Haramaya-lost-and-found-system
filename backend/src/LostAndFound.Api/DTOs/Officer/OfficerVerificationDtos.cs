@@ -62,3 +62,36 @@ public class RejectFoundItemResponseDto
     public int CheckedByUserId { get; set; }
     public DateTime CheckedAt { get; set; }
 }
+
+/// <summary>
+/// Officer inventory row for GET /api/officer/found-items and GET /api/officer/found-items/{id}.
+/// Includes officer-only fields (privateDetails, storage bin, rejection note, match/claim linkage).
+/// </summary>
+public class OfficerFoundItemDto
+{
+    public int FoundItemId { get; set; }
+    public string ReferenceCode { get; set; } = string.Empty;
+    public string Title { get; set; } = string.Empty;
+    public int CategoryId { get; set; }
+    public string CategoryName { get; set; } = string.Empty;
+    public int LocationId { get; set; }
+    public string LocationName { get; set; } = string.Empty;
+    public string PublicDescription { get; set; } = string.Empty;
+    public string? PrivateDetails { get; set; }
+    public DateOnly DateFound { get; set; }
+    public string Status { get; set; } = string.Empty;
+    public string? StorageBinCode { get; set; }
+    public string? RejectionNote { get; set; }
+    public int FoundByUserId { get; set; }
+    public string FoundByName { get; set; } = string.Empty;
+    public int? CheckedByUserId { get; set; }
+    public string? CheckedByName { get; set; }
+    public DateTime? CheckedAt { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public int? MatchId { get; set; }
+    public int? MatchedLostReportId { get; set; }
+    public string? MatchedLostReportReferenceCode { get; set; }
+    public int ClaimCount { get; set; }
+    public int? ApprovedClaimId { get; set; }
+    public int? HandoverId { get; set; }
+}

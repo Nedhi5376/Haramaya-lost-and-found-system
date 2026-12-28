@@ -10,7 +10,7 @@
 
 *A centralized web application replacing paper registers, notice boards, and informal social media groups at Haramaya University.*
 
-[API Contract](./docs/api-contract.md) · [Git Workflow](./docs/contributing.md) · [Figma Design](https://www.figma.com/proto/LzFrCUXJXqaY07UIt0jJk4/Untitled?node-id=3-17&t=6Gac4TVV9RDKXluM-0&scaling=min-zoom&content-scaling=fixed&page-id=0%3A1&starting-point-node-id=3%3A2&show-proto-sidebar=1)
+[API Contract](./docs/api-contract.md) · [Backend Modules](./docs/backend-modules.md) · [Gap Analysis](./docs/gap-analysis.md) · [Git Workflow](./docs/contributing.md) · [Figma Design](https://www.figma.com/proto/LzFrCUXJXqaY07UIt0jJk4/Untitled?node-id=3-17&t=6Gac4TVV9RDKXluM-0&scaling=min-zoom&content-scaling=fixed&page-id=0%3A1&starting-point-node-id=3%3A2&show-proto-sidebar=1)
 
 </div>
 
@@ -31,7 +31,9 @@ The **Lost and Found Item Management System** enables the Haramaya University co
 | Resource | Location | Description |
 | :--- | :--- | :--- |
 | **GitHub Repository** | [nedhi5376/haramaya-lost-and-found-system](https://github.com/nedhi5376/haramaya-lost-and-found-system) | Main monorepo (`backend/`, `frontend/`, `docs/`) |
-| **API Contract** | [`docs/api-contract.md`](./docs/api-contract.md) | Shared endpoints, JSON envelopes, and mock strategy |
+| **API Contract** | [`docs/api-contract.md`](./docs/api-contract.md) | Shared endpoints, JSON envelopes, frontend integration notes, and mock strategy |
+| **Backend Modules** | [`docs/backend-modules.md`](./docs/backend-modules.md) | Module-by-module operations, business rules, and status flows |
+| **Gap Analysis** | [`docs/gap-analysis.md`](./docs/gap-analysis.md) | Fixed gaps, remaining backlog, and verification snapshot |
 | **Git Workflow** | [`docs/contributing.md`](./docs/contributing.md) | Branching, commit prefixes, and conflict prevention |
 | **UI/UX Design** | [Figma Prototype](https://www.figma.com/proto/LzFrCUXJXqaY07UIt0jJk4/Untitled?node-id=3-17&t=6Gac4TVV9RDKXluM-0&scaling=min-zoom&content-scaling=fixed&page-id=0%3A1&starting-point-node-id=3%3A2&show-proto-sidebar=1) | Figma screens mapped to `US-01` – `US-14` |
 | **Baseline Docs** | `miniSRS_group20.pdf` · `Group20_Deliverable2.pdf` | Official Mini-SRS and SQL Server Logical Schema |
@@ -40,10 +42,10 @@ The **Lost and Found Item Management System** enables the Haramaya University co
 
 ## 🛠 Technology Stack
 
-- **Backend:** C#, ASP.NET Core Web API (REST)
-- **Database:** Microsoft SQL Server (`Microsoft.EntityFrameworkCore.SqlServer`)
+- **Backend:** C#, ASP.NET Core Web API (REST) — 50 documented operations, `/swagger` in Development
+- **Database:** SQLite for local development (`Data Source=haramaya_lost_found.db`, 9-table 3NF baseline); Deliverable 2's Microsoft SQL Server schema is the conceptual deployment baseline
 - **Frontend:** Web SPA (in `/frontend`)
-- **Security:** JWT Bearer Tokens, password hashing (≥ 8 chars), role-based authorization, private item details hidden from Campus Users
+- **Security:** JWT Bearer Tokens with live user/role revalidation, BCrypt password hashing (8–72 chars), role-based authorization, private item details hidden from Campus Users, masked handover ID numbers, JPEG/PNG magic-byte upload checks
 
 ---
 
@@ -63,8 +65,10 @@ The **Lost and Found Item Management System** enables the Haramaya University co
 ```text
 haramaya-lost-and-found-system/
 ├── docs/
-│   ├── api-contract.md        # Shared Backend–Frontend API agreement
+│   ├── api-contract.md        # Shared Backend–Frontend API agreement + frontend integration notes
+│   ├── backend-modules.md     # Backend module/operation guide
+│   ├── gap-analysis.md        # Gap analysis, fixed items & remaining backlog
 │   └── contributing.md        # Git branching, prefixes & conflict rules
-├── backend/                   # ASP.NET Core Web API + Microsoft SQL Server
+├── backend/                   # ASP.NET Core Web API + SQLite (local dev; SQL Server conceptual baseline)
 ├── frontend/                  # Web SPA + Mock API layer
 └── README.md

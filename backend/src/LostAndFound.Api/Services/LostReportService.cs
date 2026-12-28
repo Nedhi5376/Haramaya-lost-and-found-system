@@ -1,6 +1,9 @@
+using System.Linq.Expressions;
 using LostAndFound.Api.Data;
+using LostAndFound.Api.DTOs.Common;
 using LostAndFound.Api.DTOs.LostReports;
 using LostAndFound.Api.Helpers;
+using LostAndFound.Api.Models;
 using LostAndFound.Api.Services.Interfaces;
 using Microsoft.EntityFrameworkCore;
 
@@ -8,6 +11,28 @@ namespace LostAndFound.Api.Services;
 
 public class LostReportService : ILostReportService
 {
+    private static readonly string[] AllowedStatuses = ["Open", "Matched", "Resolved", "Cancelled"];
+
+    private static readonly Expression<Func<LostReport, LostReportDetailDto>> DetailProjection = lr => new()
+    {
+        LostReportId = lr.LostReportId,
+        ReferenceCode = lr.ReferenceCode,
+        CategoryId = lr.CategoryId,
+        CategoryName = lr.Category.CategoryName,
+        LocationId = lr.LocationId,
+        LocationName = lr.Location.LocationName,
+        Title = lr.Title,
+        Description = lr.Description,
+        DateLost = lr.DateLost,
+        PhotoUrl = lr.PhotoPath,
+        Status = lr.Status,
+        MatchId = lr.Match == null ? null : (int?)lr.Match.MatchId,
+        MatchedFoundItemId = lr.Match == null ? null : (int?)lr.Match.FoundItemId,
+        MatchedFoundItemReferenceCode = lr.Match == null ? null : lr.Match.FoundItem.ReferenceCode,
+        CreatedAt = lr.CreatedAt,
+        UpdatedAt = lr.UpdatedAt
+    };
+
     private readonly AppDbContext _db;
 
     public LostReportService(AppDbContext db) => _db = db;
@@ -23,24 +48,31 @@ public class LostReportService : ILostReportService
             throw new AppException("You can only modify your own lost reports.", StatusCodes.Status403Forbidden);
 
         if (report.Status != "Open")
-            throw new AppException("Matched or resolved reports cannot be modified.", StatusCodes.Status409Conflict);
+            throw new AppException("Only Open lost reports can be modified.", StatusCodes.Status409Conflict);
 
-        if (request.DateLost > DateOnly.FromDateTime(DateTime.Today))
+        if (!request.DateLost.HasValue)
+            throw new AppException("Date lost is required.", StatusCodes.Status400BadRequest);
+
+        if (request.DateLost.Value > DateOnly.FromDateTime(DateTime.UtcNow))
             throw new AppException("Date lost cannot be in the future.", StatusCodes.Status400BadRequest);
 
         var title = request.Title.Trim();
         var description = request.Description.Trim();
         if (string.IsNullOrWhiteSpace(title))
             throw new AppException("Title is required.", StatusCodes.Status400BadRequest);
+        if (title.Length > 100)
+            throw new AppException("Title cannot exceed 100 characters.", StatusCodes.Status400BadRequest);
         if (string.IsNullOrWhiteSpace(description))
             throw new AppException("Description is required.", StatusCodes.Status400BadRequest);
+        if (description.Length > 1000)
+            throw new AppException("Description cannot exceed 1000 characters.", StatusCodes.Status400BadRequest);
 
-        await EnsureActiveReferencesAsync(request.CategoryId, request.LocationId);
+        await ReferenceValidationHelper.EnsureActiveReferencesAsync(_db, request.CategoryId, request.LocationId);
 
         report.Title = title;
         report.CategoryId = request.CategoryId;
         report.LocationId = request.LocationId;
-        report.DateLost = request.DateLost;
+        report.DateLost = request.DateLost.Value;
         report.Description = description;
         report.UpdatedAt = DateTime.UtcNow;
 
@@ -72,7 +104,7 @@ public class LostReportService : ILostReportService
             throw new AppException("You can only modify your own lost reports.", StatusCodes.Status403Forbidden);
 
         if (report.Status != "Open")
-            throw new AppException("Matched or resolved reports cannot be modified.", StatusCodes.Status409Conflict);
+            throw new AppException("Only Open lost reports can be cancelled.", StatusCodes.Status409Conflict);
 
         var now = DateTime.UtcNow;
         report.Status = "Cancelled";
@@ -88,22 +120,55 @@ public class LostReportService : ILostReportService
         };
     }
 
-    private async Task EnsureActiveReferencesAsync(int categoryId, int locationId)
+    public async Task<PagedResult<LostReportDetailDto>> GetMyLostReportsAsync(
+        int userId, string? status, int page, int pageSize)
     {
-        var category = await _db.ItemCategories
-            .AsNoTracking()
-            .FirstOrDefaultAsync(c => c.CategoryId == categoryId);
-        if (category is null)
-            throw new AppException("Selected category does not exist or is inactive.", StatusCodes.Status404NotFound);
-        if (!category.IsActive)
-            throw new AppException("Selected category does not exist or is inactive.", StatusCodes.Status400BadRequest);
+        if (!string.IsNullOrWhiteSpace(status) && !AllowedStatuses.Contains(status.Trim(), StringComparer.Ordinal))
+            throw new AppException("Invalid status filter.", StatusCodes.Status400BadRequest);
 
-        var location = await _db.CampusLocations
+        var (safePage, safePageSize) = PaginationHelper.Normalize(page, pageSize);
+
+        var query = _db.LostReports
             .AsNoTracking()
-            .FirstOrDefaultAsync(l => l.LocationId == locationId);
-        if (location is null)
-            throw new AppException("Selected location does not exist or is inactive.", StatusCodes.Status404NotFound);
-        if (!location.IsActive)
-            throw new AppException("Selected location does not exist or is inactive.", StatusCodes.Status400BadRequest);
+            .Where(lr => lr.ReporterUserId == userId);
+
+        if (!string.IsNullOrWhiteSpace(status))
+        {
+            var statusFilter = status.Trim();
+            query = query.Where(lr => lr.Status == statusFilter);
+        }
+
+        var totalCount = await query.CountAsync();
+        var skip = PaginationHelper.GetSkip(safePage, safePageSize, totalCount);
+
+        var items = skip is null
+            ? new List<LostReportDetailDto>()
+            : await query
+                .OrderByDescending(lr => lr.CreatedAt)
+                .ThenByDescending(lr => lr.LostReportId)
+                .Skip(skip.Value)
+                .Take(safePageSize)
+                .Select(DetailProjection)
+                .ToListAsync();
+
+        return PaginationHelper.Create(items, totalCount, safePage, safePageSize);
+    }
+
+    public async Task<LostReportDetailDto> GetLostReportByIdAsync(int lostReportId, int userId)
+    {
+        var report = await _db.LostReports
+            .AsNoTracking()
+            .FirstOrDefaultAsync(lr => lr.LostReportId == lostReportId);
+        if (report is null)
+            throw new AppException("Lost report not found.", StatusCodes.Status404NotFound);
+
+        if (report.ReporterUserId != userId)
+            throw new AppException("You can only view your own lost reports.", StatusCodes.Status403Forbidden);
+
+        return await _db.LostReports
+            .AsNoTracking()
+            .Where(lr => lr.LostReportId == lostReportId)
+            .Select(DetailProjection)
+            .FirstAsync();
     }
 }

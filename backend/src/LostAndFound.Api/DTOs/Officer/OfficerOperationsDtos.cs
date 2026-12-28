@@ -1,3 +1,5 @@
+using System.ComponentModel.DataAnnotations;
+
 namespace LostAndFound.Api.DTOs.Officer;
 
 /// <summary>
@@ -30,10 +32,12 @@ public class SuggestedMatchDto
 /// </summary>
 public class ConfirmMatchRequest
 {
-    /// <summary>Open lost report to match.</summary>
+    /// <summary>Open lost report to match (must be greater than 0).</summary>
+    [Range(1, int.MaxValue, ErrorMessage = "Lost report id must be a positive number.")]
     public int LostReportId { get; set; }
 
-    /// <summary>Available found item to match.</summary>
+    /// <summary>Available found item to match (must be greater than 0).</summary>
+    [Range(1, int.MaxValue, ErrorMessage = "Found item id must be a positive number.")]
     public int FoundItemId { get; set; }
 }
 
@@ -46,6 +50,27 @@ public class MatchResponseDto
     public int LostReportId { get; set; }
     public int FoundItemId { get; set; }
     public string LostReportStatus { get; set; } = string.Empty;
+    public DateTime MatchedAt { get; set; }
+}
+
+/// <summary>
+/// Officer match record row for GET /api/officer/matches and GET /api/officer/matches/{id}.
+/// </summary>
+public class MatchDetailDto
+{
+    public int MatchId { get; set; }
+    public int LostReportId { get; set; }
+    public string LostReportReferenceCode { get; set; } = string.Empty;
+    public string LostReportTitle { get; set; } = string.Empty;
+    public string LostReportStatus { get; set; } = string.Empty;
+    public int FoundItemId { get; set; }
+    public string FoundItemReferenceCode { get; set; } = string.Empty;
+    public string FoundItemTitle { get; set; } = string.Empty;
+    public string FoundItemStatus { get; set; } = string.Empty;
+    public string CategoryName { get; set; } = string.Empty;
+    public string LocationName { get; set; } = string.Empty;
+    public int MatchedByUserId { get; set; }
+    public string MatchedByName { get; set; } = string.Empty;
     public DateTime MatchedAt { get; set; }
 }
 
@@ -68,6 +93,32 @@ public class PendingClaimReviewDto
     public string ProofDescription { get; set; } = string.Empty;
     public string Status { get; set; } = string.Empty;
     public DateTime SubmittedAt { get; set; }
+}
+
+/// <summary>
+/// US-10/11 approved claim row for GET /api/officer/claims/approved (ready-for-handover queue and audit).
+/// </summary>
+public class ApprovedClaimDto
+{
+    public int ClaimId { get; set; }
+    public int FoundItemId { get; set; }
+    public string FoundItemReferenceCode { get; set; } = string.Empty;
+    public string FoundItemTitle { get; set; } = string.Empty;
+    public string CategoryName { get; set; } = string.Empty;
+    public string LocationName { get; set; } = string.Empty;
+    public string? StorageBinCode { get; set; }
+    public int ClaimantUserId { get; set; }
+    public string ClaimantName { get; set; } = string.Empty;
+    public string ClaimantEmail { get; set; } = string.Empty;
+    public string ContactPhone { get; set; } = string.Empty;
+    public string ProofDescription { get; set; } = string.Empty;
+    public string Status { get; set; } = string.Empty;
+    public int? ReviewedByUserId { get; set; }
+    public DateTime? ReviewedAt { get; set; }
+    /// <summary>True once a handover has been recorded for this claim.</summary>
+    public bool IsHandedOver { get; set; }
+    public int? HandoverId { get; set; }
+    public DateTime? HandedOverAt { get; set; }
 }
 
 /// <summary>
@@ -107,13 +158,14 @@ public class RejectClaimResponseDto
 /// </summary>
 public class RecordHandoverRequest
 {
-    /// <summary>Approved claim being handed over.</summary>
+    /// <summary>Approved claim being handed over (must be greater than 0).</summary>
+    [Range(1, int.MaxValue, ErrorMessage = "Claim id must be a positive number.")]
     public int ClaimId { get; set; }
 
     /// <summary>Claimant ID document type (e.g. "Campus ID"); required, max 50 characters.</summary>
     public string? IdDocumentType { get; set; }
 
-    /// <summary>Claimant ID document number; required, max 60 characters.</summary>
+    /// <summary>Claimant ID document number; required, max 60 characters. Stored server-side; responses return only a masked value.</summary>
     public string? IdDocumentNumber { get; set; }
 
     /// <summary>Optional handover notes; max 500 characters.</summary>
@@ -121,14 +173,30 @@ public class RecordHandoverRequest
 }
 
 /// <summary>
-/// US-11 handover response payload.
+/// US-11 handover receipt payload returned by POST /api/officer/handovers and GET /api/officer/handovers.
+/// The ID document number is always masked in responses (PII protection).
 /// </summary>
 public class HandoverResponseDto
 {
     public int HandoverId { get; set; }
     public int ClaimId { get; set; }
+    public string ClaimStatus { get; set; } = string.Empty;
+    public int FoundItemId { get; set; }
+    public string FoundItemReferenceCode { get; set; } = string.Empty;
+    public string FoundItemTitle { get; set; } = string.Empty;
     public string ItemStatus { get; set; } = string.Empty;
-    /// <summary>Status of the linked lost report after handover ("Resolved"), or null when the item was not matched.</summary>
+    public int ClaimantUserId { get; set; }
+    public string ClaimantName { get; set; } = string.Empty;
+    public string ClaimantEmail { get; set; } = string.Empty;
+    public string? IdDocumentType { get; set; }
+    /// <summary>Masked document number, showing only the last 4 characters (for example "****6789").</summary>
+    public string? IdDocumentNumberMasked { get; set; }
+    public string? Notes { get; set; }
+    public int HandedByUserId { get; set; }
+    public string HandedByName { get; set; } = string.Empty;
+    public int? LostReportId { get; set; }
+    public string? LostReportReferenceCode { get; set; }
+    /// <summary>Status of the linked lost report after handover ("Resolved"), or null when no lost report is linked.</summary>
     public string? LostReportStatus { get; set; }
     public DateTime HandedOverAt { get; set; }
 }

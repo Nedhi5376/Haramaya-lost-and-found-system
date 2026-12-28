@@ -1,5 +1,3 @@
-using System.IdentityModel.Tokens.Jwt;
-using System.Security.Claims;
 using LostAndFound.Api.DTOs.Common;
 using LostAndFound.Api.DTOs.Reporting;
 using LostAndFound.Api.Helpers;
@@ -33,8 +31,7 @@ public class ReportingController : ControllerBase
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> CreateLostReport([FromForm] CreateLostReportRequest request)
     {
-        var userId = GetCurrentUserId();
-        var result = await _reportingService.CreateLostReportAsync(userId, request);
+        var result = await _reportingService.CreateLostReportAsync(User.GetUserId(), request);
         return StatusCode(StatusCodes.Status201Created,
             ApiResponse<LostReportResponseDto>.Ok(result, "Lost item report submitted successfully."));
     }
@@ -50,18 +47,8 @@ public class ReportingController : ControllerBase
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> CreateFoundItem([FromBody] CreateFoundItemRequest request)
     {
-        var userId = GetCurrentUserId();
-        var result = await _reportingService.CreateFoundItemAsync(userId, request);
+        var result = await _reportingService.CreateFoundItemAsync(User.GetUserId(), request);
         return StatusCode(StatusCodes.Status201Created,
             ApiResponse<FoundItemResponseDto>.Ok(result, "Found item report submitted and awaiting verification."));
-    }
-
-    private int GetCurrentUserId()
-    {
-        var sub = User.FindFirstValue(JwtRegisteredClaimNames.Sub)
-               ?? User.FindFirstValue(ClaimTypes.NameIdentifier);
-        if (!int.TryParse(sub, out var userId))
-            throw new AppException("Invalid user token.", StatusCodes.Status401Unauthorized);
-        return userId;
     }
 }

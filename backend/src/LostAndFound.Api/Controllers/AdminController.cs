@@ -51,6 +51,7 @@ public class AdminController : ControllerBase
     /// <summary>
     /// US-13: Update a category name and/or active flag.
     /// </summary>
+    /// <remarks>Provide name, isActive, or both. Omitted fields stay unchanged.</remarks>
     [HttpPut("categories/{id:int}")]
     [ProducesResponseType(typeof(ApiResponse<CategoryDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
@@ -113,6 +114,7 @@ public class AdminController : ControllerBase
     /// <summary>
     /// US-13: Update a campus location name and/or active flag.
     /// </summary>
+    /// <remarks>Provide name, isActive, or both. Omitted fields stay unchanged.</remarks>
     [HttpPut("locations/{id:int}")]
     [ProducesResponseType(typeof(ApiResponse<LocationDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]

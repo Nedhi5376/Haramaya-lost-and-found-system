@@ -13,16 +13,18 @@ public class UpdateLostReportRequest
     public string Title { get; set; } = string.Empty;
 
     /// <summary>Active category id.</summary>
-    [Required]
+    [Required(ErrorMessage = "Category id is required.")]
+    [Range(1, int.MaxValue, ErrorMessage = "Category id must be a positive number.")]
     public int CategoryId { get; set; }
 
     /// <summary>Active campus location id.</summary>
-    [Required]
+    [Required(ErrorMessage = "Location id is required.")]
+    [Range(1, int.MaxValue, ErrorMessage = "Location id must be a positive number.")]
     public int LocationId { get; set; }
 
-    /// <summary>Date the item was lost ("YYYY-MM-DD"); cannot be in the future.</summary>
-    [Required]
-    public DateOnly DateLost { get; set; }
+    /// <summary>Date the item was lost ("YYYY-MM-DD"); required and cannot be in the future.</summary>
+    [Required(ErrorMessage = "Date lost is required.")]
+    public DateOnly? DateLost { get; set; }
 
     /// <summary>Public description; max 1000 characters.</summary>
     [Required(ErrorMessage = "Description is required.")]
@@ -55,5 +57,33 @@ public class CancelLostReportResponseDto
 {
     public int LostReportId { get; set; }
     public string Status { get; set; } = string.Empty;
+    public DateTime UpdatedAt { get; set; }
+}
+
+/// <summary>
+/// Full lost report view for GET /api/lost-reports and GET /api/lost-reports/{id} (owner only).
+/// Includes category/location names and match linkage for the report detail/edit screen.
+/// </summary>
+public class LostReportDetailDto
+{
+    public int LostReportId { get; set; }
+    public string ReferenceCode { get; set; } = string.Empty;
+    public int CategoryId { get; set; }
+    public string CategoryName { get; set; } = string.Empty;
+    public int LocationId { get; set; }
+    public string LocationName { get; set; } = string.Empty;
+    public string Title { get; set; } = string.Empty;
+    public string Description { get; set; } = string.Empty;
+    public DateOnly DateLost { get; set; }
+    /// <summary>Relative URL under /uploads/lost-photos/, or null when no photo was uploaded.</summary>
+    public string? PhotoUrl { get; set; }
+    public string Status { get; set; } = string.Empty;
+    /// <summary>Match id when the report has been matched by an officer; otherwise null.</summary>
+    public int? MatchId { get; set; }
+    /// <summary>Id of the matched found item, if any.</summary>
+    public int? MatchedFoundItemId { get; set; }
+    /// <summary>Reference code of the matched found item, if any.</summary>
+    public string? MatchedFoundItemReferenceCode { get; set; }
+    public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
 }
