@@ -154,4 +154,54 @@ public class ReportingTests : IClassFixture<ApiFactory>
         Assert.Equal(HttpStatusCode.BadRequest, badRangeStatus);
         Assert.Equal("Start date must be on or before end date.", badRangeJson.GetProperty("message").GetString());
     }
+
+    [Fact]
+    public async Task ReportManagement_IsCampusUserOnly_WhileSearchIsAvailableToOfficer()
+    {
+        var campusUser = await _client.LoginAbebeAsync();
+        var officer = await _client.LoginOfficerAsync();
+        var admin = await _client.LoginAdminAsync();
+        var categoryId = await _client.GetCategoryIdAsync(admin);
+        var locationId = await _client.GetLocationIdAsync(admin);
+        var (foundItemId, _) = await _client.CreateFoundItemAsync(campusUser, categoryId, locationId);
+
+        var (personalReportsStatus, _) = await _client.GetJsonAsync("/api/lost-reports", officer);
+        Assert.Equal(HttpStatusCode.Forbidden, personalReportsStatus);
+
+        var (reportLostStatus, _) = await _client.PostMultipartAsync("/api/lost-reports", new Dictionary<string, string>
+        {
+            ["title"] = "Officer submitted lost report",
+            ["categoryId"] = categoryId.ToString(),
+            ["locationId"] = locationId.ToString(),
+            ["dateLost"] = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-1)).ToString("yyyy-MM-dd"),
+            ["description"] = "An officer must not submit a campus report."
+        }, null, officer);
+        Assert.Equal(HttpStatusCode.Forbidden, reportLostStatus);
+
+        var (reportFoundStatus, _) = await _client.PostJsonAsync("/api/found-items", new
+        {
+            title = "Officer submitted item",
+            categoryId,
+            locationId,
+            dateFound = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-1)).ToString("yyyy-MM-dd"),
+            publicDescription = "An officer must not submit a campus report."
+        }, officer);
+        Assert.Equal(HttpStatusCode.Forbidden, reportFoundStatus);
+
+        var (editStatus, _) = await _client.PutJsonAsync($"/api/found-items/{foundItemId}", new
+        {
+            title = "Officer edit",
+            categoryId,
+            locationId,
+            dateFound = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-1)).ToString("yyyy-MM-dd"),
+            publicDescription = "An officer must not edit the reporter's submission."
+        }, officer);
+        Assert.Equal(HttpStatusCode.Forbidden, editStatus);
+
+        var (withdrawStatus, _) = await _client.DeleteJsonAsync($"/api/found-items/{foundItemId}", officer);
+        Assert.Equal(HttpStatusCode.Forbidden, withdrawStatus);
+
+        var (searchStatus, _) = await _client.GetJsonAsync("/api/found-items", officer);
+        Assert.Equal(HttpStatusCode.OK, searchStatus);
+    }
 }

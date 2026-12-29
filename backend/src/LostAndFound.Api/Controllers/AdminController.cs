@@ -1,8 +1,10 @@
 using LostAndFound.Api.DTOs.Admin;
 using LostAndFound.Api.DTOs.Common;
+using LostAndFound.Api.Middleware;
 using LostAndFound.Api.Services.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace LostAndFound.Api.Controllers;
 
@@ -36,6 +38,8 @@ public class AdminController : ControllerBase
     /// </summary>
     /// <remarks>Names are unique case-insensitively; max 100 characters.</remarks>
     [HttpPost("categories")]
+    [EnableRateLimiting("admin")]
+    [AuditActionFilter("Create", "Category")]
     [ProducesResponseType(typeof(ApiResponse<CategoryDto>), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status401Unauthorized)]
@@ -53,6 +57,8 @@ public class AdminController : ControllerBase
     /// </summary>
     /// <remarks>Provide name, isActive, or both. Omitted fields stay unchanged.</remarks>
     [HttpPut("categories/{id:int}")]
+    [EnableRateLimiting("admin")]
+    [AuditActionFilter("Update", "Category")]
     [ProducesResponseType(typeof(ApiResponse<CategoryDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status401Unauthorized)]
@@ -70,6 +76,8 @@ public class AdminController : ControllerBase
     /// </summary>
     /// <remarks>Returns 409 if in use; deactivate it instead.</remarks>
     [HttpDelete("categories/{id:int}")]
+    [EnableRateLimiting("admin")]
+    [AuditActionFilter("Delete", "Category")]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status403Forbidden)]
@@ -99,6 +107,8 @@ public class AdminController : ControllerBase
     /// </summary>
     /// <remarks>Names are unique case-insensitively; max 120 characters.</remarks>
     [HttpPost("locations")]
+    [EnableRateLimiting("admin")]
+    [AuditActionFilter("Create", "Location")]
     [ProducesResponseType(typeof(ApiResponse<LocationDto>), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status401Unauthorized)]
@@ -116,6 +126,8 @@ public class AdminController : ControllerBase
     /// </summary>
     /// <remarks>Provide name, isActive, or both. Omitted fields stay unchanged.</remarks>
     [HttpPut("locations/{id:int}")]
+    [EnableRateLimiting("admin")]
+    [AuditActionFilter("Update", "Location")]
     [ProducesResponseType(typeof(ApiResponse<LocationDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status401Unauthorized)]
@@ -133,6 +145,8 @@ public class AdminController : ControllerBase
     /// </summary>
     /// <remarks>Returns 409 if in use; deactivate it instead.</remarks>
     [HttpDelete("locations/{id:int}")]
+    [EnableRateLimiting("admin")]
+    [AuditActionFilter("Delete", "Location")]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status403Forbidden)]

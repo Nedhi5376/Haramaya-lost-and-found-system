@@ -1,5 +1,7 @@
 # Backend Update Summary — 2026-12-28
 
+> **Historical update; superseded.** For current roles, endpoints, database status, and test results, use [Backend Integration Update — 2026-12-30](./backend-update-2026-12-30.md). This older snapshot is retained only as history.
+
 **Branch:** `be/module-hardening-docs-tests`  
 **Commit:** `63884de` (this document and any follow-up doc commit are on the same branch)  
 **PR link:** https://github.com/Nedhi5376/haramaya-lost-and-found-system/pull/new/be/module-hardening-docs-tests  

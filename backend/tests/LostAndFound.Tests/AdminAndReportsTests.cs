@@ -122,6 +122,25 @@ public class AdminAndReportsTests : IClassFixture<ApiFactory>
     }
 
     [Fact]
+    public async Task SuccessfulAdminMutation_IsRecordedInAuditLog()
+    {
+        var admin = await _client.LoginAdminAsync();
+        var name = $"Audited Category {Guid.NewGuid():N}";
+
+        var (createStatus, _) = await _client.PostJsonAsync(
+            "/api/admin/categories", new { name }, admin);
+        Assert.Equal(HttpStatusCode.Created, createStatus);
+
+        var (auditStatus, auditJson) = await _client.GetJsonAsync(
+            "/api/audit?action=Create&entityType=Category&page=1&pageSize=20", admin);
+        Assert.Equal(HttpStatusCode.OK, auditStatus);
+        Assert.Contains(auditJson.GetProperty("data").GetProperty("items").EnumerateArray(), item =>
+            item.GetProperty("action").GetString() == "Create" &&
+            item.GetProperty("entityType").GetString() == "Category" &&
+            item.GetProperty("userEmail").GetString() == TestHelpers.AdminEmail);
+    }
+
+    [Fact]
     public async Task Reports_SummaryShapeAgingAndAccessRules()
     {
         var officer = await _client.LoginOfficerAsync();
