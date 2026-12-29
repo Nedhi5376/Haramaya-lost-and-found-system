@@ -1,13 +1,10 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useMemo } from "react";
 import { INITIAL_STATE } from "../data/mockData";
-import { CATEGORIES as DEFAULT_CATEGORIES, LOCATIONS as DEFAULT_LOCATIONS } from "../data/constants";
-import {
-  computeMatchScore,
-  formatNowTimestamp,
-  getCurrentTimeHHMM,
-  getTodayIsoDate,
-  nextId,
-} from "../utils/format";
+import { CATEGORIES as DEFAULT_CATEGORIES, LOCATIONS as DEFAULT_LOCATIONS } from "@/constants";
+import { useLocalStorage } from "@/hooks";
+import { computeMatchScore } from "@/utils/matching";
+import { formatNowTimestamp, getCurrentTimeHHMM, getTodayIsoDate } from "@/utils/date";
+import { nextId } from "@/utils/id";
 
 const STORAGE_KEY = "hu-lost-found-state-v2";
 
@@ -65,34 +62,27 @@ function createMatchSuggestions(lostReports, foundItems, existingMatches) {
   return matches;
 }
 
-function loadState() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return SEED_STATE;
-    const parsed = JSON.parse(raw);
-    const normalizeStatus = (status) => {
-      if (status === "Possible match") return "Available";
-      if (status === "Awaiting intake") return "Pending Verification";
-      return status;
-    };
-    const items = Array.isArray(parsed.items)
-      ? parsed.items.map((item) => ({ ...item, status: normalizeStatus(item.status) }))
-      : SEED_STATE.items;
-    const reports = Array.isArray(parsed.reports)
-      ? parsed.reports.map((report) => ({ ...report, status: normalizeStatus(report.status) }))
-      : SEED_STATE.reports;
-    const categories =
-      Array.isArray(parsed.categories) && parsed.categories.length > 0
-        ? parsed.categories
-        : DEFAULT_CATEGORY_RECORDS;
-    const locations =
-      Array.isArray(parsed.locations) && parsed.locations.length > 0
-        ? parsed.locations
-        : DEFAULT_LOCATION_RECORDS;
-    return { ...SEED_STATE, ...parsed, items, reports, categories, locations };
-  } catch {
-    return SEED_STATE;
-  }
+function normalizeStoredState(parsed) {
+  const normalizeStatus = (status) => {
+    if (status === "Possible match") return "Available";
+    if (status === "Awaiting intake") return "Pending Verification";
+    return status;
+  };
+  const items = Array.isArray(parsed?.items)
+    ? parsed.items.map((item) => ({ ...item, status: normalizeStatus(item.status) }))
+    : SEED_STATE.items;
+  const reports = Array.isArray(parsed?.reports)
+    ? parsed.reports.map((report) => ({ ...report, status: normalizeStatus(report.status) }))
+    : SEED_STATE.reports;
+  const categories =
+    Array.isArray(parsed?.categories) && parsed.categories.length > 0
+      ? parsed.categories
+      : DEFAULT_CATEGORY_RECORDS;
+  const locations =
+    Array.isArray(parsed?.locations) && parsed.locations.length > 0
+      ? parsed.locations
+      : DEFAULT_LOCATION_RECORDS;
+  return { ...SEED_STATE, ...parsed, items, reports, categories, locations };
 }
 
 function createAuditEntry(existingAudit, { category, action, actor, outcome = "Recorded", target, details }) {
@@ -123,20 +113,11 @@ function createNotification(existingNotifications, { role, title, message, targe
 const StoreContext = createContext(null);
 
 export function StoreProvider({ children }) {
-  const [state, setState] = useState(loadState);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch {
-      // Ignore quota errors in demo mode
-    }
-  }, [state]);
-
-  const resetDemoData = useCallback(() => {
-    localStorage.removeItem(STORAGE_KEY);
-    setState(SEED_STATE);
-  }, []);
+  const [state, setState, resetDemoData] = useLocalStorage(
+    STORAGE_KEY,
+    SEED_STATE,
+    normalizeStoredState
+  );
 
   const addReport = useCallback(
     (payload, actorName = "Yihune Baley") => {
