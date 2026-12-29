@@ -1,6 +1,6 @@
 import { LogOut, RotateCcw } from "lucide-react";
 import BrandLogo from "../brand/BrandLogo";
-import { ROLE_META } from "../../data/constants";
+import { ROLE_META } from "@/constants";
 
 export default function Sidebar({ roleId, menu, page, onNavigate, onSignOut, onReset, open, onClose }) {
   const meta = ROLE_META[roleId];
