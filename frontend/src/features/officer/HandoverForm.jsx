@@ -1,12 +1,10 @@
 import { useState } from "react";
-import { ArrowLeft, CheckCircle2, PackageCheck, ShieldAlert } from "lucide-react";
-import Card, { KeyValueList } from "../../components/ui/Card";
-import Field from "../../components/ui/Field";
-import Button from "../../components/ui/Button";
-import Badge from "../../components/ui/Badge";
-import EmptyState from "../../components/ui/EmptyState";
-import { Modal } from "../../components/ui/Modal";
-import { getCurrentTimeHHMM, getTodayIsoDate } from "../../utils/format";
+import { ArrowLeft, CheckCircle2, PackageCheck } from "lucide-react";
+import { Badge, Button, Card, EmptyState, Field } from "@/components/ui";
+import { useDisclosure } from "@/hooks";
+import { getCurrentTimeHHMM, getTodayIsoDate } from "@/utils/date";
+import HandoverQueueSidebar from "./components/HandoverQueueSidebar";
+import HandoverConfirmModal from "./components/HandoverConfirmModal";
 
 export default function HandoverForm({ claims, initialId, onCancel, onConfirm }) {
   const ready = claims.filter((c) => ["Approved", "Ready for pickup"].includes(c.status));
@@ -22,7 +20,7 @@ export default function HandoverForm({ claims, initialId, onCancel, onConfirm })
   const [idDocumentNumber, setIdDocumentNumber] = useState("");
   const [verification, setVerification] = useState("University ID checked");
   const [note, setNote] = useState("Item handed over to approved claimant in good condition.");
-  const [confirmOpen, setConfirmOpen] = useState(false);
+  const confirmModal = useDisclosure(false);
   const [error, setError] = useState("");
 
   if (!current) {
@@ -60,7 +58,7 @@ export default function HandoverForm({ claims, initialId, onCancel, onConfirm })
           onSubmit={(e) => {
             e.preventDefault();
             setError("");
-            setConfirmOpen(true);
+            confirmModal.open();
           }}
         >
           {error && (
@@ -88,12 +86,7 @@ export default function HandoverForm({ claims, initialId, onCancel, onConfirm })
             <Field
               label="Identity document type"
               required
-              options={[
-                "Campus ID",
-                "National ID",
-                "Kebele ID",
-                "Staff ID",
-              ]}
+              options={["Campus ID", "National ID", "Kebele ID", "Staff ID"]}
               value={idDocumentType}
               onChange={(e) => setIdDocumentType(e.target.value)}
             />
@@ -122,12 +115,7 @@ export default function HandoverForm({ claims, initialId, onCancel, onConfirm })
             />
           </div>
 
-          <Field
-            label="Notes"
-            as="textarea"
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-          />
+          <Field label="Notes" as="textarea" value={note} onChange={(e) => setNote(e.target.value)} />
 
           <div className="row" style={{ justifyContent: "flex-end" }}>
             <Button variant="secondary" onClick={onCancel}>
@@ -139,81 +127,37 @@ export default function HandoverForm({ claims, initialId, onCancel, onConfirm })
           </div>
         </form>
 
-        <Card>
-          <h3>Ready for pickup ({ready.length})</h3>
-          <div className="stack-xs">
-            {ready.map((c) => (
-              <button
-                key={c.id}
-                type="button"
-                className={`demo-role-btn ${c.id === current.id ? "active" : ""}`}
-                onClick={() => {
-                  setSelectedId(c.id);
-                  setRecipient(c.claimantName);
-                  setIdDocumentNumber("");
-                  setError("");
-                }}
-              >
-                <div className="flex-1" style={{ minWidth: 0 }}>
-                  <strong style={{ fontSize: 13, display: "block" }}>{c.itemTitle}</strong>
-                  <span className="text-xs text-muted">
-                    {c.id} · {c.claimantName}
-                  </span>
-                </div>
-              </button>
-            ))}
-          </div>
-          <div className="divider" />
-          <KeyValueList
-            rows={[
-              ["Pickup spot", "Lost & Found Desk"],
-              ["Claimant", current.claimantName],
-              ["Approved note", current.decisionNote || "Verified"],
-            ]}
-          />
-        </Card>
+        <HandoverQueueSidebar
+          ready={ready}
+          current={current}
+          onSelect={(c) => {
+            setSelectedId(c.id);
+            setRecipient(c.claimantName);
+            setIdDocumentNumber("");
+            setError("");
+          }}
+        />
       </div>
 
-      <Modal
-        open={confirmOpen}
-        onClose={() => setConfirmOpen(false)}
-        title="Confirm item handover?"
-        subtitle="This action completes the claim and writes an immutable entry to the audit log."
-        footer={
-          <>
-            <Button variant="secondary" onClick={() => setConfirmOpen(false)}>
-              Go back
-            </Button>
-            <Button
-              variant="primary"
-              onClick={() => {
-                const result = onConfirm(current.id, {
-                  date,
-                  time,
-                  recipient,
-                  verification,
-                  idDocumentType,
-                  idDocumentNumber,
-                  notes: note,
-                });
-                setConfirmOpen(false);
-                if (result?.success === false) setError(result.message);
-              }}
-            >
-              Complete return
-            </Button>
-          </>
-        }
-      >
-        <div className="callout warn">
-          <ShieldAlert size={18} />
-          <div className="text-sm">
-            Confirming marks <strong className="mono">{current.itemId}</strong> and claim{" "}
-            <strong className="mono">{current.id}</strong> as <strong>Returned</strong> to{" "}
-            <strong>{recipient}</strong>.
-          </div>
-        </div>
-      </Modal>
+      <HandoverConfirmModal
+        open={confirmModal.isOpen}
+        current={current}
+        recipient={recipient}
+        onClose={confirmModal.close}
+        onConfirm={() => {
+          const result = onConfirm(current.id, {
+            date,
+            time,
+            recipient,
+            verification,
+            idDocumentType,
+            idDocumentNumber,
+            notes: note,
+          });
+          confirmModal.close();
+          if (result?.success === false) setError(result.message);
+        }}
+      />
     </div>
   );
 }

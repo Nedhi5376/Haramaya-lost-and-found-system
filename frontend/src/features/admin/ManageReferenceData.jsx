@@ -1,12 +1,8 @@
 import { useMemo, useState } from "react";
 import { Edit3, MapPin, Plus, Power, Search, Tags, Trash2 } from "lucide-react";
-import Card from "../../components/ui/Card";
-import Field from "../../components/ui/Field";
-import Badge from "../../components/ui/Badge";
-import Button from "../../components/ui/Button";
-import Table from "../../components/ui/Table";
-import EmptyState from "../../components/ui/EmptyState";
-import { Modal } from "../../components/ui/Modal";
+import { Badge, Button, Card, EmptyState, Field, Table } from "@/components/ui";
+import { useDisclosure } from "@/hooks";
+import ReferenceDataModal from "./components/ReferenceDataModal";
 
 const TABS = [
   { id: "categories", label: "Categories", singular: "category", icon: Tags, placeholder: "e.g. Lab Equipment" },
@@ -30,7 +26,7 @@ export default function ManageReferenceData({
   const [statusFilter, setStatusFilter] = useState("");
   const [error, setError] = useState("");
 
-  const [addOpen, setAddOpen] = useState(false);
+  const addModal = useDisclosure(false);
   const [newName, setNewName] = useState("");
   const [editing, setEditing] = useState(null);
   const [editName, setEditName] = useState("");
@@ -40,6 +36,8 @@ export default function ManageReferenceData({
   const isCategory = activeTab === "categories";
   const tabMeta = TABS.find((t) => t.id === activeTab);
   const entries = isCategory ? categories : locations;
+  const nameLabel = `${isCategory ? "Category" : "Location"} name`;
+  const maxLength = isCategory ? 100 : 120;
 
   const usageCountMap = useMemo(() => {
     const counts = new Map();
@@ -84,7 +82,7 @@ export default function ManageReferenceData({
     }
     setNewName("");
     setModalError("");
-    setAddOpen(false);
+    addModal.close();
   };
 
   const openEdit = (entry) => {
@@ -130,7 +128,7 @@ export default function ManageReferenceData({
     },
     {
       key: "name",
-      label: isCategory ? "Category name" : "Location name",
+      label: nameLabel,
       render: (entry) => <span className="fw-600">{entry.name}</span>,
     },
     {
@@ -207,7 +205,7 @@ export default function ManageReferenceData({
             setNewName("");
             setModalError("");
             setError("");
-            setAddOpen(true);
+            addModal.open();
           }}
         >
           <Plus size={15} /> Add {tabMeta.singular}
@@ -250,7 +248,7 @@ export default function ManageReferenceData({
             <Field
               label={`Search ${tabMeta.label.toLowerCase()}`}
               icon={Search}
-              placeholder={`Search by name or ID...`}
+              placeholder="Search by name or ID..."
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
@@ -276,89 +274,50 @@ export default function ManageReferenceData({
         )}
       </Card>
 
-      <Modal
-        open={addOpen}
+      <ReferenceDataModal
+        open={addModal.isOpen}
+        mode="add"
+        title={`Add ${tabMeta.singular}`}
+        formId="add-ref-form"
+        submitLabel={`Create ${tabMeta.singular}`}
+        nameLabel={nameLabel}
+        maxLength={maxLength}
+        placeholder={tabMeta.placeholder}
+        nameValue={newName}
+        onNameChange={(e) => {
+          setNewName(e.target.value);
+          if (modalError) setModalError("");
+        }}
+        error={modalError}
         onClose={() => {
-          setAddOpen(false);
+          addModal.close();
           setModalError("");
         }}
-        title={`Add ${tabMeta.singular}`}
-        footer={
-          <>
-            <Button variant="secondary" onClick={() => setAddOpen(false)}>
-              Cancel
-            </Button>
-            <Button variant="primary" type="submit" form="add-ref-form">
-              Create {tabMeta.singular}
-            </Button>
-          </>
-        }
-      >
-        <form id="add-ref-form" className="stack-md" onSubmit={handleCreate}>
-          {modalError && (
-            <div className="callout warn" role="alert">
-              {modalError}
-            </div>
-          )}
-          <Field
-            label={`${isCategory ? "Category" : "Location"} name`}
-            required
-            maxLength={isCategory ? 100 : 120}
-            placeholder={tabMeta.placeholder}
-            value={newName}
-            onChange={(e) => {
-              setNewName(e.target.value);
-              if (modalError) setModalError("");
-            }}
-          />
-        </form>
-      </Modal>
+        onSubmit={handleCreate}
+      />
 
-      <Modal
+      <ReferenceDataModal
         open={Boolean(editing)}
+        mode="edit"
+        title={editing ? `Edit ${tabMeta.singular} · ${editing.id}` : ""}
+        formId="edit-ref-form"
+        submitLabel="Save changes"
+        nameLabel={nameLabel}
+        maxLength={maxLength}
+        nameValue={editName}
+        onNameChange={(e) => {
+          setEditName(e.target.value);
+          if (modalError) setModalError("");
+        }}
+        statusValue={editActive}
+        onStatusChange={setEditActive}
+        error={modalError}
         onClose={() => {
           setEditing(null);
           setModalError("");
         }}
-        title={editing ? `Edit ${tabMeta.singular} · ${editing.id}` : ""}
-        footer={
-          <>
-            <Button variant="secondary" onClick={() => setEditing(null)}>
-              Cancel
-            </Button>
-            <Button variant="primary" type="submit" form="edit-ref-form">
-              Save changes
-            </Button>
-          </>
-        }
-      >
-        <form id="edit-ref-form" className="stack-md" onSubmit={handleUpdate}>
-          {modalError && (
-            <div className="callout warn" role="alert">
-              {modalError}
-            </div>
-          )}
-          <Field
-            label={`${isCategory ? "Category" : "Location"} name`}
-            required
-            maxLength={isCategory ? 100 : 120}
-            value={editName}
-            onChange={(e) => {
-              setEditName(e.target.value);
-              if (modalError) setModalError("");
-            }}
-          />
-          <Field
-            label="Status"
-            options={[
-              { value: "Active", label: "Active (available in report forms)" },
-              { value: "Inactive", label: "Inactive (hidden from new reports)" },
-            ]}
-            value={editActive ? "Active" : "Inactive"}
-            onChange={(e) => setEditActive(e.target.value === "Active")}
-          />
-        </form>
-      </Modal>
+        onSubmit={handleUpdate}
+      />
     </div>
   );
 }

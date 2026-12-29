@@ -1,21 +1,13 @@
 import { useState } from "react";
-import { Mail, Lock, User, Hash, ArrowRight, ShieldCheck, Users, PackageCheck, AlertTriangle } from "lucide-react";
-import BrandLogo from "../../components/brand/BrandLogo";
-import Field from "../../components/ui/Field";
-import Button from "../../components/ui/Button";
-import Badge from "../../components/ui/Badge";
-import { QUICK_DEMO_USER_IDS, ROLE_META } from "../../data/constants";
-import { roleIdFromLabel } from "../../utils/rbac";
-
-const ROLE_ICON = {
-  campus: User,
-  officer: PackageCheck,
-  admin: ShieldCheck,
-};
+import { AlertTriangle, ArrowRight, Hash, Lock, Mail, User } from "lucide-react";
+import { Button, Field } from "@/components/ui";
+import { QUICK_DEMO_USER_IDS, ROLE_META } from "@/constants";
+import { roleIdFromLabel } from "@/utils/rbac";
+import AuthHero from "./components/AuthHero";
+import DemoAccountPicker from "./components/DemoAccountPicker";
 
 export default function AuthPage({ mode = "signin", users = [], onToggleMode, onSignIn, onSignUp }) {
   const isSignup = mode === "signup";
-
   const demoAccounts = QUICK_DEMO_USER_IDS.map((id) => users.find((u) => u.id === id)).filter(Boolean);
 
   const [selectedEmail, setSelectedEmail] = useState(demoAccounts[0]?.email || "yihune.baley@haramaya.edu.et");
@@ -59,51 +51,7 @@ export default function AuthPage({ mode = "signin", users = [], onToggleMode, on
 
   return (
     <div className="auth-shell">
-      <section className="auth-hero">
-        <div className="auth-hero-inner row-nowrap" style={{ gap: 12 }}>
-          <BrandLogo size={42} />
-          <div>
-            <div style={{ fontFamily: "var(--font-display)", fontWeight: 700, fontSize: 16 }}>
-              Haramaya University
-            </div>
-            <div style={{ fontSize: 11, letterSpacing: "0.14em", color: "var(--hu-gold-400)", fontWeight: 700 }}>
-              LOST &amp; FOUND SYSTEM
-            </div>
-          </div>
-        </div>
-
-        <div className="auth-hero-inner">
-          <h1 className="auth-headline">
-            Lost on campus?
-            <br />
-            <em>Find it back faster.</em>
-          </h1>
-          <p className="auth-sub">
-            The unified digital desk for reporting missing belongings, matching found items with smart checks,
-            verifying ownership claims, and recording secure campus handovers — with strict role-based workspaces.
-          </p>
-
-          <div className="auth-stats">
-            <div className="auth-stat">
-              <strong>79%</strong>
-              <span>Recovery rate</span>
-            </div>
-            <div className="auth-stat">
-              <strong>24h</strong>
-              <span>Avg. review time</span>
-            </div>
-            <div className="auth-stat">
-              <strong>3</strong>
-              <span>RBAC roles</span>
-            </div>
-          </div>
-        </div>
-
-        <div className="auth-hero-inner text-xs" style={{ color: "rgba(215, 232, 223, 0.72)", display: "flex", alignItems: "center", gap: 8 }}>
-          <Users size={14} />
-          Student Affairs Directorate · Main Campus Desk · Open 08:30–17:00
-        </div>
-      </section>
+      <AuthHero />
 
       <section className="auth-panel">
         <form className="auth-card" onSubmit={handleSubmit} key={mode}>
@@ -117,40 +65,14 @@ export default function AuthPage({ mode = "signin", users = [], onToggleMode, on
           </div>
 
           {!isSignup && (
-            <div className="stack-xs">
-              <span className="field-label">Quick demo accounts</span>
-              <div className="demo-role-grid">
-                {demoAccounts.map((acct) => {
-                  const rId = roleIdFromLabel(acct.role);
-                  const Icon = ROLE_ICON[rId] || User;
-                  const active = selectedEmail.toLowerCase() === acct.email.toLowerCase();
-                  return (
-                    <button
-                      type="button"
-                      key={acct.id}
-                      className={`demo-role-btn ${active ? "active" : ""}`}
-                      onClick={() => {
-                        setSelectedEmail(acct.email);
-                        setError("");
-                      }}
-                    >
-                      <div className="demo-role-icon">
-                        <Icon size={16} />
-                      </div>
-                      <div className="flex-1" style={{ minWidth: 0 }}>
-                        <div className="row-between" style={{ gap: 6 }}>
-                          <strong style={{ fontSize: 13 }}>{acct.name}</strong>
-                          <Badge status={acct.status === "Active" ? undefined : "Inactive"} tone={rId === "admin" ? "info" : rId === "officer" ? "warn" : "success"}>
-                            {ROLE_META[rId].shortLabel}
-                          </Badge>
-                        </div>
-                        <div className="text-xs text-muted truncate">{acct.email}</div>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+            <DemoAccountPicker
+              demoAccounts={demoAccounts}
+              selectedEmail={selectedEmail}
+              onSelect={(email) => {
+                setSelectedEmail(email);
+                setError("");
+              }}
+            />
           )}
 
           {isSignup && (
@@ -199,7 +121,16 @@ export default function AuthPage({ mode = "signin", users = [], onToggleMode, on
           </div>
 
           {error && (
-            <div className="callout warn" style={{ padding: "10px 12px", fontSize: 12.5, background: "var(--status-danger-bg)", borderColor: "rgba(201,59,59,0.25)", color: "var(--status-danger-fg)" }}>
+            <div
+              className="callout warn"
+              style={{
+                padding: "10px 12px",
+                fontSize: 12.5,
+                background: "var(--status-danger-bg)",
+                borderColor: "rgba(201,59,59,0.25)",
+                color: "var(--status-danger-fg)",
+              }}
+            >
               <AlertTriangle size={16} style={{ color: "var(--status-danger-dot)" }} />
               <span>{error}</span>
             </div>
