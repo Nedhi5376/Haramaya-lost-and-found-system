@@ -145,6 +145,48 @@
 
 ---
 
-## 5. Coordination Rule
+## 5. Team Notification Message (SMS / WhatsApp / Slack)
+
+Copy-paste this message to the team chat to clearly communicate what is and is NOT implemented on branch `be/module-hardening-docs-tests`:
+
+```
+📢 Backend Update — 2026-12-29 (branch be/module-hardening-docs-tests)
+
+✅ Implemented & tested (34/34 tests passed):
+- Reference endpoints: GET /api/reference/categories, GET /api/reference/locations
+- Auth: GET/PATCH /api/auth/me, POST /api/auth/change-password
+- Lost reports: GET list/detail, owner edit/cancel
+- Found items: GET detail, PUT/DELETE pending item by reporter
+- Claims: DELETE withdraw own pending claim
+- Officer: inventory list/detail, matches list/detail, approved-claims queue (readyOnly=true), handover history/receipts
+- Admin: roles list, create user, reset password, user list filters
+- Pagination: totalPages on main lists; live token revalidation; masked handover ID numbers
+- Swagger: 50 operations with access notes
+
+❌ NOT Implemented Yet (Still Deferred / Mock Only):
+- Audit log /admin/audit
+- Notifications GET /api/notifications + email/SMS
+- Unmatch / revert confirmed match
+- Found-item photo upload
+- Lost-report photo replace/remove on edit
+- Officer editing found-item details / intake metadata / privateDetails
+- Reopen/revert rejected item; restore cancelled/resolved report
+- Report exports CSV/PDF, monthly trends, detailed reports
+- Forgot-password / email verification / refresh tokens / logout blacklist
+- Request more claim evidence flow
+- Void/correct handover
+- Claim expiry/auto-release for uncollected items
+- Authenticated/signed upload downloads + orphan cleanup
+- PDF/print handover receipt endpoint
+- Rate limiting, account lockout, strict CORS, HTTPS/HSTS/security headers
+- Health checks, structured logging/metrics, CI workflow
+- SQL Server deployment path/migrations (runtime stays SQLite)
+- No schema changes (9-table baseline preserved)
+
+⚠️ Frontend: keep mock data or hide/label these as not yet available. Do not assume these endpoints exist.
+📄 Full details: docs/backend-update-2026-12-28.md | PR: https://github.com/Nedhi5376/haramaya-lost-and-found-system/pull/new/be/module-hardening-docs-tests
+```
+
+## 6. Coordination Rule
 
 Per `docs/api-contract.md`: **do not silently change agreed endpoints, field names, status strings, or error formats.** Any further feature/contract change (including audit log, notifications, exports, unmatch, photos, or status additions) must be agreed with **Yihune (Backend Core)** and **Nedhi (Frontend Core)** and documented in `docs/api-contract.md` first.
