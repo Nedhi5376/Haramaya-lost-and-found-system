@@ -1,6 +1,6 @@
 import { MapPin, Calendar, ArrowUpRight } from "lucide-react";
 import ItemVisual from "./ItemVisual";
-import { formatDisplayDate } from "../../utils/format";
+import { formatDisplayDate } from "@/utils/date";
 
 export default function ItemCard({ item, onOpen }) {
   return (

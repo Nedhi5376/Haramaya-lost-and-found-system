@@ -14,7 +14,7 @@ import Button from "../../components/ui/Button";
 import Badge from "../../components/ui/Badge";
 import Table from "../../components/ui/Table";
 import ItemCard from "../../components/items/ItemCard";
-import { formatDisplayDate } from "../../utils/format";
+import { formatDisplayDate } from "@/utils/date";
 
 export default function CampusOverview({ userId, userName, items, reports, claims, matches, onNavigate, onOpenItem }) {
   const firstName = userName.split(" ")[0];

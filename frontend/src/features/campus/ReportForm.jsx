@@ -1,12 +1,11 @@
 import { useMemo, useState } from "react";
-import { ArrowLeft, Sparkles, Upload, X } from "lucide-react";
-import Card from "../../components/ui/Card";
-import Field from "../../components/ui/Field";
-import Button from "../../components/ui/Button";
-import ItemVisual from "../../components/items/ItemVisual";
-import { CATEGORIES, LOCATIONS } from "../../data/constants";
-import { ALLOWED_PHOTO_TYPES, MAX_PHOTO_BYTES } from "../../api/contract";
-import { computeMatchScore, getTodayIsoDate } from "../../utils/format";
+import { ArrowLeft } from "lucide-react";
+import { Button, Field } from "@/components/ui";
+import { ALLOWED_PHOTO_TYPES, CATEGORIES, LOCATIONS, MAX_PHOTO_BYTES } from "@/constants";
+import { getTodayIsoDate } from "@/utils/date";
+import { computeMatchScore } from "@/utils/matching";
+import PhotoUploadField from "./components/PhotoUploadField";
+import LiveMatchPanel from "./components/LiveMatchPanel";
 
 export default function ReportForm({
   kind = "lost",
@@ -166,41 +165,15 @@ export default function ReportForm({
             onChange={(e) => setPrivateNotes(e.target.value)}
           />
 
-          <div className="field">
-            <span className="field-label">Photo (optional)</span>
-            <label className="upload-zone">
-              {photo ? (
-                <img src={photo} alt="Preview" className="upload-preview" />
-              ) : (
-                <div className="upload-icon-box">
-                  <Upload size={20} />
-                </div>
-              )}
-              <div className="flex-1">
-                <strong style={{ fontSize: 13.5, display: "block" }}>
-                  {photo ? "Photo attached — click to replace" : "Click to upload an item photo"}
-                </strong>
-                <span className="text-xs text-muted">JPG or PNG up to 2 MB · Stored locally in demo</span>
-              </div>
-              {photo && (
-                <button
-                  type="button"
-                  className="icon-btn"
-                  style={{ width: 30, height: 30 }}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    setPhoto(null);
-                    setPhotoError("");
-                  }}
-                  aria-label="Remove photo"
-                >
-                  <X size={14} />
-                </button>
-              )}
-              <input type="file" accept="image/jpeg,image/png" className="sr-only" onChange={handlePhoto} />
-            </label>
-            {photoError && <span className="text-xs" style={{ color: "var(--status-danger-fg)", fontWeight: 600 }}>{photoError}</span>}
-          </div>
+          <PhotoUploadField
+            photo={photo}
+            photoError={photoError}
+            onChange={handlePhoto}
+            onRemove={() => {
+              setPhoto(null);
+              setPhotoError("");
+            }}
+          />
 
           <div className="row" style={{ justifyContent: "flex-end", marginTop: 6 }}>
             <Button variant="secondary" onClick={onCancel}>
@@ -213,64 +186,7 @@ export default function ReportForm({
         </form>
 
         <div className="stack-md">
-          {isLost ? (
-            <Card>
-              <div className="row-nowrap" style={{ gap: 8 }}>
-                <Sparkles size={18} style={{ color: "var(--hu-gold-600)" }} />
-                <h3>Smart Inventory Check</h3>
-              </div>
-              {liveMatches.length === 0 ? (
-                <p className="text-sm text-muted">
-                  Start entering a title, category, or campus location to check if your item has already been handed in.
-                </p>
-              ) : (
-                <div className="stack-sm">
-                  <p className="text-xs text-muted">
-                    Found {liveMatches.length} possible match{liveMatches.length > 1 ? "es" : ""} already in desk custody:
-                  </p>
-                  {liveMatches.map(({ item, score, reasons }) => (
-                    <div
-                      key={item.id}
-                      style={{
-                        border: "1px solid var(--border-default)",
-                        borderRadius: "var(--radius-sm)",
-                        padding: 12,
-                        display: "grid",
-                        gap: 8,
-                        background: "var(--bg-canvas)",
-                      }}
-                    >
-                      <div className="row-nowrap">
-                        <ItemVisual item={item} size="sm" />
-                        <div className="flex-1" style={{ minWidth: 0 }}>
-                          <strong className="truncate" style={{ display: "block", fontSize: 13 }}>
-                            {item.title}
-                          </strong>
-                          <span className="text-xs text-muted">
-                            {item.id} · {item.location}
-                          </span>
-                        </div>
-                        <span className="match-chip">{score}%</span>
-                      </div>
-                      <div className="text-xs text-muted">{reasons.join(" · ")}</div>
-                      <Button size="sm" variant="secondary" onClick={() => onOpenItem(item)}>
-                        Inspect item
-                      </Button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </Card>
-          ) : (
-            <Card>
-              <h3>What happens next?</h3>
-              <div className="stack-sm text-sm text-secondary">
-                <p>1. Your report receives a unique <span className="mono">FF-xxxx</span> tracking ID.</p>
-                <p>2. Please drop the item at the Student Affairs Lost &amp; Found Desk or nearest security post.</p>
-                <p>3. An officer confirms intake, assigns a storage slot, and publishes it for its owner to claim.</p>
-              </div>
-            </Card>
-          )}
+          <LiveMatchPanel isLost={isLost} liveMatches={liveMatches} onOpenItem={onOpenItem} />
         </div>
       </div>
     </div>

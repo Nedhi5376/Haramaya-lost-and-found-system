@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Bell, LogOut, Menu, RotateCcw, Search, CheckCheck, ShieldCheck } from "lucide-react";
-import { ROLE_META } from "../../data/constants";
-import { getInitials } from "../../utils/format";
+import { ROLE_META } from "@/constants";
+import { getInitials } from "@/utils/id";
 
 export default function TopBar({
   roleId,

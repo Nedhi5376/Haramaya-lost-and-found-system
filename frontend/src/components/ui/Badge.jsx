@@ -1,4 +1,4 @@
-import { STATUS_TONE } from "../../data/constants";
+import { STATUS_TONE } from "@/constants";
 
 export default function Badge({ status, tone, children }) {
   const label = children ?? status;

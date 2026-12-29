@@ -1,7 +1,9 @@
+import { ENV } from "@/config/env";
+
 const TOKEN_KEY = "hu-lf-jwt";
 
-export const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "/api").replace(/\/+$/, "");
-export const USE_MOCK_API = String(import.meta.env.VITE_USE_MOCK_API ?? "true") !== "false";
+export const API_BASE_URL = ENV.API_BASE_URL;
+export const USE_MOCK_API = ENV.USE_MOCK_API;
 
 export function getAuthToken() {
   try {

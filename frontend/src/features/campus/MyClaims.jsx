@@ -4,7 +4,7 @@ import Badge from "../../components/ui/Badge";
 import Button from "../../components/ui/Button";
 import Stepper from "../../components/ui/Stepper";
 import EmptyState from "../../components/ui/EmptyState";
-import { formatDisplayDate } from "../../utils/format";
+import { formatDisplayDate } from "@/utils/date";
 
 export default function MyClaims({ userId, claims, onNavigate }) {
   const myClaims = claims.filter((c) => c.claimantId === userId);

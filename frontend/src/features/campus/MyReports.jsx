@@ -1,14 +1,9 @@
 import { useState } from "react";
-import { AlertCircle, Ban, PackagePlus, Pencil, Search } from "lucide-react";
-import Card from "../../components/ui/Card";
-import Badge from "../../components/ui/Badge";
-import Button from "../../components/ui/Button";
-import Table from "../../components/ui/Table";
-import Field from "../../components/ui/Field";
-import { Drawer } from "../../components/ui/Modal";
-import { KeyValueList } from "../../components/ui/Card";
-import { formatDisplayDate } from "../../utils/format";
-import { CATEGORIES, LOCATIONS } from "../../data/constants";
+import { AlertCircle, PackagePlus, Search } from "lucide-react";
+import { Badge, Button, Card, Field, Table } from "@/components/ui";
+import { CATEGORIES, LOCATIONS } from "@/constants";
+import { formatDisplayDate, getTodayIsoDate } from "@/utils/date";
+import ReportDetailDrawer from "./components/ReportDetailDrawer";
 
 export default function MyReports({
   reports,
@@ -25,7 +20,7 @@ export default function MyReports({
   const [editing, setEditing] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [error, setError] = useState("");
-  const today = new Date().toISOString().slice(0, 10);
+  const today = getTodayIsoDate();
   const selectedReport = selected ? reports.find((r) => r.id === selected.id) || selected : null;
   const canModifySelected =
     selectedReport?.type === "Lost" && ["Open", "Searching"].includes(selectedReport.status);
@@ -128,132 +123,34 @@ export default function MyReports({
         <Table columns={columns} rows={filtered} onRowClick={(r) => setSelected(r)} />
       </Card>
 
-      <Drawer
-        open={Boolean(selectedReport)}
+      <ReportDetailDrawer
+        selectedReport={selectedReport}
+        canModifySelected={canModifySelected}
+        editing={editing}
+        draft={draft}
+        setDraft={setDraft}
+        confirmCancel={confirmCancel}
+        error={error}
+        today={today}
+        categories={categories}
+        locations={locations}
         onClose={closeDetails}
-        title={editing ? "Edit lost report" : selectedReport?.title || ""}
-        subtitle={selectedReport ? `${selectedReport.type} report · ${selectedReport.id}` : ""}
-        footer={
-          editing ? (
-            <>
-              <Button variant="secondary" onClick={() => { setEditing(false); setError(""); }}>
-                Back
-              </Button>
-              <Button type="submit" form="edit-report-form" variant="primary">
-                Save changes
-              </Button>
-            </>
-          ) : confirmCancel ? (
-            <>
-              <Button variant="secondary" onClick={() => { setConfirmCancel(false); setError(""); }}>
-                Keep report
-              </Button>
-              <Button variant="danger" onClick={handleCancel}>
-                Confirm cancellation
-              </Button>
-            </>
-          ) : canModifySelected ? (
-            <>
-              <Button variant="secondary" onClick={startEditing}>
-                <Pencil size={15} /> Edit report
-              </Button>
-              <Button variant="danger" onClick={() => { setConfirmCancel(true); setError(""); }}>
-                <Ban size={15} /> Cancel report
-              </Button>
-            </>
-          ) : (
-            <Button variant="secondary" onClick={closeDetails}>
-              Close
-            </Button>
-          )
-        }
-      >
-        {selectedReport && editing && draft ? (
-          <form id="edit-report-form" className="stack-md" onSubmit={handleEdit}>
-            <Field
-              label="Item title"
-              required
-              maxLength={100}
-              value={draft.title}
-              onChange={(e) => setDraft({ ...draft, title: e.target.value })}
-            />
-            <div className="form-grid">
-              <Field
-                label="Category"
-                required
-                options={
-                  draft.category && !categories.includes(draft.category)
-                    ? [draft.category, ...categories]
-                    : categories
-                }
-                value={draft.category}
-                onChange={(e) => setDraft({ ...draft, category: e.target.value })}
-              />
-              <Field
-                label="Date lost"
-                required
-                type="date"
-                max={today}
-                value={draft.date}
-                onChange={(e) => setDraft({ ...draft, date: e.target.value })}
-              />
-            </div>
-            <Field
-              label="Campus location"
-              required
-              options={
-                draft.location && !locations.includes(draft.location)
-                  ? [draft.location, ...locations]
-                  : locations
-              }
-              value={draft.location}
-              onChange={(e) => setDraft({ ...draft, location: e.target.value })}
-            />
-            <Field
-              label="Public description"
-              as="textarea"
-              required
-              maxLength={1000}
-              value={draft.description}
-              onChange={(e) => setDraft({ ...draft, description: e.target.value })}
-            />
-            {error && <span className="text-xs" role="alert" style={{ color: "var(--status-danger-fg)", fontWeight: 600 }}>{error}</span>}
-          </form>
-        ) : selectedReport && confirmCancel ? (
-          <div className="stack-md">
-            <div className="callout warn">
-              <Ban size={18} />
-              <div className="text-sm">
-                Cancel <strong>{selectedReport.title}</strong>? This report will be marked as cancelled and can no longer be edited.
-              </div>
-            </div>
-            {error && <span className="text-xs" role="alert" style={{ color: "var(--status-danger-fg)", fontWeight: 600 }}>{error}</span>}
-          </div>
-        ) : selectedReport ? (
-          <>
-            <Badge status={selectedReport.status} />
-            <KeyValueList
-              rows={[
-                ["Reference ID", <span className="mono">{selectedReport.id}</span>],
-                ["Report type", selectedReport.type],
-                ["Category", selectedReport.category],
-                ["Location", selectedReport.location],
-                ["Date filed", formatDisplayDate(selectedReport.date)],
-                ["Public description", selectedReport.description],
-                ["Private notes", selectedReport.privateNotes || "None provided"],
-              ]}
-            />
-            {selectedReport.type === "Lost" && !canModifySelected && (
-              <div className="callout warn">
-                <Ban size={18} />
-                <div className="text-sm">
-                  This report can no longer be changed because its status is <strong>{selectedReport.status}</strong>.
-                </div>
-              </div>
-            )}
-          </>
-        ) : null}
-      </Drawer>
+        onStartEditing={startEditing}
+        onStopEditing={() => {
+          setEditing(false);
+          setError("");
+        }}
+        onStartCancel={() => {
+          setConfirmCancel(true);
+          setError("");
+        }}
+        onStopCancel={() => {
+          setConfirmCancel(false);
+          setError("");
+        }}
+        onSubmitEdit={handleEdit}
+        onConfirmCancel={handleCancel}
+      />
     </div>
   );
 }

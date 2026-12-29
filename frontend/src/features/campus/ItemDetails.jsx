@@ -3,7 +3,7 @@ import Card, { KeyValueList } from "../../components/ui/Card";
 import Badge from "../../components/ui/Badge";
 import Button from "../../components/ui/Button";
 import ItemVisual from "../../components/items/ItemVisual";
-import { formatDisplayDate } from "../../utils/format";
+import { formatDisplayDate } from "@/utils/date";
 
 export default function ItemDetails({ item, onBack, onClaim }) {
   if (!item) return null;

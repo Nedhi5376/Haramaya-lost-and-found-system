@@ -3,7 +3,7 @@ import BrandLogo from "../../components/brand/BrandLogo";
 import Button from "../../components/ui/Button";
 import Badge from "../../components/ui/Badge";
 import { KeyValueList } from "../../components/ui/Card";
-import { formatDisplayDate } from "../../utils/format";
+import { formatDisplayDate } from "@/utils/date";
 
 export default function ReturnReceipt({ receipt, onBack }) {
   if (!receipt) return null;

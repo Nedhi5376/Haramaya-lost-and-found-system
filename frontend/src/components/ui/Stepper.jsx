@@ -1,5 +1,5 @@
 import { Check, X } from "lucide-react";
-import { CLAIM_STEPS } from "../../data/constants";
+import { CLAIM_STEPS } from "@/constants";
 
 function getStepIndex(status) {
   if (status === "Returned") return 4;

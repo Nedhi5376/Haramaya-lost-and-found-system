@@ -77,7 +77,7 @@ Use clear, consistent prefixes so Git history stays easy to read:
 2. **Stay inside your folder:** Backend only modifies `backend/`; Frontend only modifies `frontend/`.
 3. **Protect shared entry files:**
    * Backend: Only **Yihune** edits `Program.cs` and `AppDbContext.cs` directly (coordinate before adding registrations/DbSets).
-   * Frontend: Only **Nedhi** edits `AppRoutes.jsx` and `axiosClient.js` directly (coordinate before adding routes/interceptors).
+   * Frontend: Only **Nedhi** edits `App.jsx`, `routes.js`, and `apiClient.js` directly (coordinate before adding routes/interceptors).
 4. **Keep PRs focused:** One PR per user story or task—avoid mixing unrelated features.
 5. **Clean working tree:** Never switch branches with uncommitted edits; commit or stash first.
 6. **Never force-push:** Do not run `git push --force` on shared branches. If a conflict occurs, resolve it carefully with the other contributor and re-test locally before merging.
