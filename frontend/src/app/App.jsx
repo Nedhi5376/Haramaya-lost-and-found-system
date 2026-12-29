@@ -1,51 +1,81 @@
-import { useMemo, useState } from "react";
-import { StoreProvider, useStore } from "../context/StoreContext";
-import { ToastProvider, useToast } from "../context/ToastContext";
-import { DEMO_USER_IDS, ROLE_META } from "../data/constants";
-import { canAccessPage, roleIdFromLabel } from "../utils/rbac";
-import { getRoleMenu } from "./routes";
-import AppShell from "../components/layout/AppShell";
-import AccessDenied from "../components/ui/AccessDenied";
-import AuthPage from "../features/auth/AuthPage";
-import CampusOverview from "../features/campus/CampusOverview";
-import BrowseItems from "../features/campus/BrowseItems";
-import ItemDetails from "../features/campus/ItemDetails";
-import ClaimForm from "../features/campus/ClaimForm";
-import ClaimSubmitted from "../features/campus/ClaimSubmitted";
-import ReportForm from "../features/campus/ReportForm";
-import MyReports from "../features/campus/MyReports";
-import MyClaims from "../features/campus/MyClaims";
-import OfficerOverview from "../features/officer/OfficerOverview";
-import IntakeForm from "../features/officer/IntakeForm";
-import MatchReview from "../features/officer/MatchReview";
-import ClaimReview from "../features/officer/ClaimReview";
-import HandoverForm from "../features/officer/HandoverForm";
-import ReturnReceipt from "../features/officer/ReturnReceipt";
-import AdminOverview from "../features/admin/AdminOverview";
-import ManageUsers from "../features/admin/ManageUsers";
-import ManageReferenceData from "../features/admin/ManageReferenceData";
-import AuditLog from "../features/admin/AuditLog";
+import { Suspense, lazy, useEffect, useMemo, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
+import { useAuth } from "@/context/AuthContext";
+import { useReferenceData } from "@/context/ReferenceDataContext";
+import { useStore } from "@/context/StoreContext";
+import { useToast } from "@/context/ToastContext";
+import { DEMO_USER_IDS, ROLE_META } from "@/constants";
+import { canAccessPage } from "@/utils/rbac";
+import { AccessDenied, ErrorBoundary } from "@/components/ui";
+import AppShell from "@/components/layout/AppShell";
+import AuthPage from "@/features/auth/AuthPage";
+import AppProviders from "./providers";
+import { RouteGuard } from "./guards";
+import { getPageFromPath, getPagePath, getRoleMenu } from "./routes";
+
+const CampusOverview = lazy(() => import("@/features/campus/CampusOverview"));
+const BrowseItems = lazy(() => import("@/features/campus/BrowseItems"));
+const ItemDetails = lazy(() => import("@/features/campus/ItemDetails"));
+const ClaimForm = lazy(() => import("@/features/campus/ClaimForm"));
+const ClaimSubmitted = lazy(() => import("@/features/campus/ClaimSubmitted"));
+const ReportForm = lazy(() => import("@/features/campus/ReportForm"));
+const MyReports = lazy(() => import("@/features/campus/MyReports"));
+const MyClaims = lazy(() => import("@/features/campus/MyClaims"));
+
+const OfficerOverview = lazy(() => import("@/features/officer/OfficerOverview"));
+const IntakeForm = lazy(() => import("@/features/officer/IntakeForm"));
+const MatchReview = lazy(() => import("@/features/officer/MatchReview"));
+const ClaimReview = lazy(() => import("@/features/officer/ClaimReview"));
+const HandoverForm = lazy(() => import("@/features/officer/HandoverForm"));
+const ReturnReceipt = lazy(() => import("@/features/officer/ReturnReceipt"));
+
+const SummaryReports = lazy(() => import("@/features/reports/SummaryReports"));
+const AdminOverview = lazy(() => import("@/features/admin/AdminOverview"));
+const ManageUsers = lazy(() => import("@/features/admin/ManageUsers"));
+const ManageReferenceData = lazy(() => import("@/features/admin/ManageReferenceData"));
+const AuditLog = lazy(() => import("@/features/admin/AuditLog"));
+
+function PageFallback() {
+  return (
+    <div className="card pad-lg" style={{ textAlign: "center" }}>
+      <p className="text-sm text-muted">Loading view...</p>
+    </div>
+  );
+}
 
 function WorkspaceApp() {
   const store = useStore();
+  const auth = useAuth();
+  const refData = useReferenceData();
   const { pushToast } = useToast();
+  const location = useLocation();
+  const routerNavigate = useNavigate();
 
-  const [authMode, setAuthMode] = useState("signin");
-  const [sessionUserId, setSessionUserId] = useState(null);
-  const [page, setPage] = useState("home");
+  const { activeUser, activeRole, authMode, setAuthMode } = auth;
 
   const [selectedItemId, setSelectedItemId] = useState("FF-1088");
   const [taskId, setTaskId] = useState(null);
   const [lastClaim, setLastClaim] = useState(null);
   const [lastReceipt, setLastReceipt] = useState(null);
 
-  // Derive live user & authoritative role directly from directory store
-  const activeUser = useMemo(
-    () => (sessionUserId ? store.users.find((u) => u.id === sessionUserId) || null : null),
-    [sessionUserId, store.users]
-  );
+  const routeInfo = getPageFromPath(location.pathname);
+  const page = routeInfo.page;
+  const effectiveItemId = routeInfo.itemId || selectedItemId;
 
-  const activeRole = activeUser ? roleIdFromLabel(activeUser.role) : null;
+  // Redirect root / login paths to the authenticated role's default workspace
+  useEffect(() => {
+    if (!activeUser || !activeRole) return;
+    if (location.pathname === "/" || location.pathname === "/login") {
+      routerNavigate(getPagePath(ROLE_META[activeRole].defaultPage), { replace: true });
+    }
+  }, [activeUser, activeRole, location.pathname, routerNavigate]);
+
+  // Keep selectedItemId synced when arriving via /items/:id URL
+  useEffect(() => {
+    if (routeInfo.itemId && routeInfo.itemId !== selectedItemId) {
+      setSelectedItemId(routeInfo.itemId);
+    }
+  }, [routeInfo.itemId, selectedItemId]);
 
   // Strictly scoped personal records for Campus Users
   const userReports = useMemo(
@@ -56,26 +86,6 @@ function WorkspaceApp() {
   const userClaims = useMemo(
     () => (activeUser ? store.claims.filter((c) => c.claimantId === activeUser.id) : []),
     [store.claims, activeUser]
-  );
-
-  const activeCategoryNames = useMemo(
-    () => (store.categories || []).filter((c) => c.isActive).map((c) => c.name),
-    [store.categories]
-  );
-
-  const activeLocationNames = useMemo(
-    () => (store.locations || []).filter((l) => l.isActive).map((l) => l.name),
-    [store.locations]
-  );
-
-  const allCategoryNames = useMemo(
-    () => (store.categories || []).map((c) => c.name),
-    [store.categories]
-  );
-
-  const allLocationNames = useMemo(
-    () => (store.locations || []).map((l) => l.name),
-    [store.locations]
   );
 
   const counts = useMemo(
@@ -98,9 +108,8 @@ function WorkspaceApp() {
         users={store.users}
         onToggleMode={setAuthMode}
         onSignIn={(user) => {
-          const rId = roleIdFromLabel(user.role);
-          setSessionUserId(user.id);
-          setPage(ROLE_META[rId].defaultPage);
+          const rId = auth.signIn(user);
+          routerNavigate(getPagePath(ROLE_META[rId].defaultPage), { replace: true });
           pushToast({
             title: `Signed in as ${user.name}`,
             description: `Authorized workspace: ${ROLE_META[rId].label}.`,
@@ -108,16 +117,13 @@ function WorkspaceApp() {
           });
         }}
         onSignUp={(payload) => {
-          const { user, duplicate } = store.registerAccount({ ...payload, role: "Campus User" });
-          if (duplicate) {
-            return { error: "An account with this email already exists. Please sign in instead." };
-          }
-          if (user) {
-            setSessionUserId(user.id);
-            setPage(ROLE_META.campus.defaultPage);
+          const res = auth.signUp(payload);
+          if (res?.error) return { error: res.error };
+          if (res?.user) {
+            routerNavigate(getPagePath(ROLE_META.campus.defaultPage), { replace: true });
             pushToast({
-              title: `Welcome, ${user.name}!`,
-              description: `Created Campus User account ${user.id}.`,
+              title: `Welcome, ${res.user.name}!`,
+              description: `Created Campus User account ${res.user.id}.`,
             });
           }
           return null;
@@ -127,7 +133,7 @@ function WorkspaceApp() {
   }
 
   // Enforced RBAC route guard
-  const navigate = (targetPage) => {
+  const navigate = (targetPage, itemIdOverride) => {
     if (!canAccessPage(activeRole, targetPage)) {
       store.logAccessDenied(activeUser.name, ROLE_META[activeRole].label, targetPage);
       pushToast({
@@ -137,11 +143,12 @@ function WorkspaceApp() {
       });
       return;
     }
-    setPage(targetPage);
+    const targetItemId = itemIdOverride ?? effectiveItemId;
+    routerNavigate(getPagePath(targetPage, targetItemId));
   };
 
   const menu = getRoleMenu(activeRole, counts);
-  const selectedItem = store.items.find((i) => i.id === selectedItemId) || store.items[0];
+  const selectedItem = store.items.find((i) => i.id === effectiveItemId) || store.items[0];
 
   const openItem = (item) => {
     if (activeRole !== "campus") {
@@ -149,7 +156,7 @@ function WorkspaceApp() {
       return;
     }
     setSelectedItemId(item.id);
-    navigate("details");
+    navigate("details", item.id);
   };
 
   const handleSelectOfficerTask = (target, id) => {
@@ -167,26 +174,15 @@ function WorkspaceApp() {
     setLastClaim(null);
     setLastReceipt(null);
     if (!DEMO_USER_IDS.includes(activeUser.id)) {
-      setSessionUserId(null);
-      setAuthMode("signin");
+      auth.signOut();
+      routerNavigate("/login", { replace: true });
     } else {
-      setPage(ROLE_META[activeRole].defaultPage);
+      routerNavigate(getPagePath(ROLE_META[activeRole].defaultPage), { replace: true });
     }
     pushToast({ title: "Demo data restored", description: "Reset back to default Haramaya sample records.", tone: "info" });
   };
 
-  const renderPage = () => {
-    // Hard guard against unauthorized rendering
-    if (!canAccessPage(activeRole, page)) {
-      return (
-        <AccessDenied
-          roleLabel={ROLE_META[activeRole].label}
-          pageId={page}
-          onGoHome={() => setPage(ROLE_META[activeRole].defaultPage)}
-        />
-      );
-    }
-
+  const renderPageContent = () => {
     switch (page) {
       /* Campus User (own records only) */
       case "home":
@@ -206,18 +202,18 @@ function WorkspaceApp() {
         return (
           <BrowseItems
             items={store.items}
-            categories={activeCategoryNames}
-            locations={activeLocationNames}
+            categories={refData.activeCategoryNames}
+            locations={refData.activeLocationNames}
             onOpenItem={openItem}
           />
         );
       case "details":
-        return <ItemDetails item={selectedItem} onBack={() => navigate("browse")} onClaim={() => navigate("claim")} />;
+        return <ItemDetails item={selectedItem} onBack={() => navigate("browse")} onClaim={() => navigate("claim", selectedItem?.id)} />;
       case "claim":
         return (
           <ClaimForm
             item={selectedItem}
-            onCancel={() => navigate("details")}
+            onCancel={() => navigate("details", selectedItem?.id)}
             onSubmit={(payload) => {
               const result = store.submitClaim(payload, activeUser);
               if (!result.success) return result;
@@ -243,8 +239,8 @@ function WorkspaceApp() {
             key={page}
             kind={page}
             items={store.items}
-            categories={activeCategoryNames}
-            locations={activeLocationNames}
+            categories={refData.activeCategoryNames}
+            locations={refData.activeLocationNames}
             onCancel={() => navigate("home")}
             onOpenItem={openItem}
             onSubmit={(payload) => {
@@ -266,8 +262,8 @@ function WorkspaceApp() {
         return (
           <MyReports
             reports={userReports}
-            categories={activeCategoryNames}
-            locations={activeLocationNames}
+            categories={refData.activeCategoryNames}
+            locations={refData.activeLocationNames}
             onNavigate={navigate}
             onEditReport={(reportId, payload) => {
               const result = store.updateReport(reportId, payload, activeUser.id, activeUser.name);
@@ -393,17 +389,25 @@ function WorkspaceApp() {
         return <ReturnReceipt receipt={lastReceipt || store.receipts[0]} onBack={() => navigate("officer")} />;
 
       case "summary":
+        return (
+          <SummaryReports
+            items={store.items}
+            reports={store.reports}
+            monthlyStats={store.monthlyStats}
+            categories={refData.allCategoryNames}
+            locations={refData.allLocationNames}
+          />
+        );
       /* Administrator */
       case "admin":
         return (
           <AdminOverview
-            roleId={activeRole}
             audit={store.audit}
             items={store.items}
             reports={store.reports}
             monthlyStats={store.monthlyStats}
-            categories={allCategoryNames}
-            locations={allLocationNames}
+            categories={refData.allCategoryNames}
+            locations={refData.allLocationNames}
             onNavigate={navigate}
           />
         );
@@ -425,37 +429,37 @@ function WorkspaceApp() {
       case "reference":
         return (
           <ManageReferenceData
-            categories={store.categories}
-            locations={store.locations}
+            categories={refData.categories}
+            locations={refData.locations}
             items={store.items}
             reports={store.reports}
             onAddCategory={(name) => {
-              const res = store.addCategory(name, activeUser.name);
+              const res = refData.addCategory(name, activeUser.name);
               if (res.success) pushToast({ title: "Category added", description: `Created "${res.entry.name}".` });
               return res;
             }}
             onUpdateCategory={(id, patch) => {
-              const res = store.updateCategory(id, patch, activeUser.name);
+              const res = refData.updateCategory(id, patch, activeUser.name);
               if (res.success) pushToast({ title: "Category updated", description: "Saved & written to audit log.", tone: "info" });
               return res;
             }}
             onDeleteCategory={(id) => {
-              const res = store.deleteCategory(id, activeUser.name);
+              const res = refData.deleteCategory(id, activeUser.name);
               if (res.success) pushToast({ title: "Category deleted", tone: "info" });
               return res;
             }}
             onAddLocation={(name) => {
-              const res = store.addLocation(name, activeUser.name);
+              const res = refData.addLocation(name, activeUser.name);
               if (res.success) pushToast({ title: "Location added", description: `Created "${res.entry.name}".` });
               return res;
             }}
             onUpdateLocation={(id, patch) => {
-              const res = store.updateLocation(id, patch, activeUser.name);
+              const res = refData.updateLocation(id, patch, activeUser.name);
               if (res.success) pushToast({ title: "Location updated", description: "Saved & written to audit log.", tone: "info" });
               return res;
             }}
             onDeleteLocation={(id) => {
-              const res = store.deleteLocation(id, activeUser.name);
+              const res = refData.deleteLocation(id, activeUser.name);
               if (res.success) pushToast({ title: "Location deleted", tone: "info" });
               return res;
             }}
@@ -469,7 +473,7 @@ function WorkspaceApp() {
           <AccessDenied
             roleLabel={ROLE_META[activeRole].label}
             pageId={page}
-            onGoHome={() => setPage(ROLE_META[activeRole].defaultPage)}
+            onGoHome={() => navigate(ROLE_META[activeRole].defaultPage)}
           />
         );
     }
@@ -495,22 +499,28 @@ function WorkspaceApp() {
       onMarkRead={(roleId) => store.markNotificationsRead(roleId)}
       onReset={handleReset}
       onSignOut={() => {
-        setSessionUserId(null);
+        auth.signOut();
         setTaskId(null);
-        setAuthMode("signin");
+        routerNavigate("/login", { replace: true });
       }}
     >
-      {renderPage()}
+      <RouteGuard
+        roleId={activeRole}
+        page={page}
+        onGoHome={() => navigate(ROLE_META[activeRole].defaultPage)}
+      >
+        <ErrorBoundary key={page} onReset={() => navigate(ROLE_META[activeRole].defaultPage)}>
+          <Suspense fallback={<PageFallback />}>{renderPageContent()}</Suspense>
+        </ErrorBoundary>
+      </RouteGuard>
     </AppShell>
   );
 }
 
 export default function App() {
   return (
-    <ToastProvider>
-      <StoreProvider>
-        <WorkspaceApp />
-      </StoreProvider>
-    </ToastProvider>
+    <AppProviders>
+      <WorkspaceApp />
+    </AppProviders>
   );
 }
