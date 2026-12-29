@@ -45,19 +45,31 @@ frontend/
 ├── .env.example                         # Environment template for ASP.NET Core Web API
 ├── .gitignore                           # Ignores node_modules, dist, and local env overrides
 ├── index.html                           # App entry HTML & Google Fonts
+├── jsconfig.json                        # @/ path alias support for editors
 ├── package.json                         # Dependencies & npm scripts
 ├── package-lock.json                    # Locked dependency tree
-├── vite.config.js                       # Vite + React plugin configuration
+├── vite.config.js                       # Vite + React plugin & @/ alias config
 ├── README.md                            # Project documentation
 └── src/
-    ├── main.jsx                         # React root mount & CSS layer imports
+    ├── main.jsx                         # React StrictMode root mount & CSS imports
+    ├── config/
+    │   └── env.js                       # Centralized VITE_* environment config
+    ├── constants/                       # Single source of truth for roles, statuses & limits
+    │   ├── index.js
+    │   ├── limits.js
+    │   ├── roles.js
+    │   ├── statuses.js
+    │   └── ui.js
     ├── api/
     │   ├── apiClient.js                 # Fetch wrapper with JWT Bearer & ApiResponse<T> envelope
-    │   ├── contract.js                  # Exact Role, Status & upload limits from docs/api-contract.md
     │   ├── endpoints.js                 # All US-01 through US-14 REST endpoints
-    │   └── index.js                     # Exported apiService facade ready for live integration
+    │   ├── index.js                     # Exported apiService facade + domain exports
+    │   ├── mocks/                       # Placeholder for contract-matched mock handlers
+    │   └── modules/                     # Per-domain API modules (auth, lostReports, foundItems, ...)
     ├── app/
-    │   ├── App.jsx                      # Session state, RBAC route guards & page routing
+    │   ├── App.jsx                      # Session state, lazy routes & workspace orchestration
+    │   ├── guards.jsx                   # Reusable RBAC RouteGuard component
+    │   ├── providers.jsx                # Root ErrorBoundary, Toast & Store providers
     │   └── routes.js                    # Role-scoped sidebar menu & page-to-role map
     ├── components/
     │   ├── brand/
@@ -71,27 +83,32 @@ frontend/
     │   │   ├── Sidebar.jsx              # Role navigation rail & mobile slide-out drawer
     │   │   └── TopBar.jsx               # Search trigger, role badge, notifications & profile menu
     │   └── ui/
+    │       ├── index.js                 # Barrel export for shared UI primitives
     │       ├── AccessDenied.jsx         # Restricted-route fallback card
     │       ├── Badge.jsx                # Semantic status pill badge
     │       ├── Button.jsx               # Reusable button variants & sizes
     │       ├── Card.jsx                 # Card, CardHeader & KeyValueList primitives
     │       ├── EmptyState.jsx           # Clean empty/zero-result states
+    │       ├── ErrorBoundary.jsx        # Render error boundary fallback
     │       ├── Field.jsx                # Unified input, select, textarea & icon field
     │       ├── Modal.jsx                # Accessible Modal & slide-over Drawer
     │       ├── StatCard.jsx             # Dashboard KPI metric card
     │       ├── Stepper.jsx              # 4-step claim progress tracker
     │       └── Table.jsx                # Responsive data table with row actions
     ├── context/
-    │   ├── StoreContext.jsx             # Centralized reactive store (localStorage persisted)
-    │   └── ToastContext.jsx             # Toast notification queue
+    │   ├── AuthContext.jsx              # Active session, role derivation, sign-in/up/out
+    │   ├── ReferenceDataContext.jsx     # Active/all categories & locations + CRUD actions
+    │   ├── StoreContext.jsx             # Centralized domain store (useLocalStorage persisted)
+    │   └── ToastContext.jsx             # Memoized toast notification queue with timer cleanup
     ├── data/
-    │   ├── constants.js                 # Categories, locations, storage slots, roles & tones
     │   └── mockData.js                  # Structured mock dataset & monthly stats
     ├── features/
     │   ├── auth/
+    │   │   ├── components/              # AuthHero, DemoAccountPicker
     │   │   └── AuthPage.jsx             # Split-screen sign-in & Campus User registration
     │   ├── campus/
-    │   │   ├── BrowseItems.jsx          # Search, category chips, sorting & grid/table toggle
+    │   │   ├── components/              # BrowseFilterBar, BrowseTableView, PhotoUploadField, LiveMatchPanel, ReportDetailDrawer
+    │   │   ├── BrowseItems.jsx          # Debounced search, category chips, sorting & grid/table toggle
     │   │   ├── CampusOverview.jsx       # Hero, match alerts, KPIs & recent activity
     │   │   ├── ClaimForm.jsx            # Ownership evidence form & attachment picker
     │   │   ├── ClaimSubmitted.jsx       # Post-submission claim confirmation & stepper
@@ -100,28 +117,45 @@ frontend/
     │   │   ├── MyReports.jsx            # Owner-scoped reports table & detail drawer
     │   │   └── ReportForm.jsx           # Lost/found form with live smart matching & photo preview
     │   ├── officer/
+    │   │   ├── components/              # HandoverQueueSidebar, HandoverConfirmModal
     │   │   ├── ClaimReview.jsx          # Evidence vs desk inspection verification workflow
     │   │   ├── HandoverForm.jsx         # ID check & confirmation modal for item return
     │   │   ├── IntakeForm.jsx           # Custody intake, storage slot picker & publish
     │   │   ├── MatchReview.jsx          # Side-by-side comparison & similarity score meter
     │   │   ├── OfficerOverview.jsx      # Filterable live work queue & desk KPIs
     │   │   └── ReturnReceipt.jsx        # Printable official handover receipt (RT-xxxx)
+    │   ├── reports/
+    │   │   ├── components/              # Shared chart & aging insight cards
+    │   │   └── SummaryReports.jsx       # Shared US-14 analytics view (Officer + Admin)
     │   └── admin/
-    │       ├── AdminOverview.jsx        # Recovery trend chart, category breakdown & recent audit
+    │       ├── components/              # RecentAuditCard, ReferenceDataModal, EditUserDrawer, AddUserModal
+    │       ├── AdminOverview.jsx        # Admin dashboard wrapping SummaryReports + audit
     │       ├── AuditLog.jsx             # Filterable event log, JSON modal & CSV export
+    │       ├── ManageReferenceData.jsx  # Categories & locations CRUD management
     │       └── ManageUsers.jsx          # User directory, add modal & slide-over edit drawer
     ├── hooks/
-    │   └── useEscapeKey.js              # Shared Escape-key dismissal hook for modals & palette
+    │   ├── index.js                     # Barrel export for reusable hooks
+    │   ├── useCommandSearch.js          # Role-scoped debounced search for CommandPalette
+    │   ├── useDebounce.js               # Debounced value hook
+    │   ├── useDisclosure.js             # Open/close state helper for modals/drawers
+    │   ├── useEscapeKey.js              # Shared Escape-key dismissal hook for modals & palette
+    │   └── useLocalStorage.js           # Safe localStorage state hook with normalizer support
     ├── styles/
     │   ├── tokens.css                   # Brand colors, typography, radii, shadows & motion
     │   ├── base.css                     # Reset, typography helpers, animations & print CSS
     │   ├── layout.css                   # App shell, sidebar, topbar & responsive rules
-    │   ├── primitives.css               # Core UI primitives (cards, grids, forms, tables, stepper)
-    │   ├── overlays.css                 # Overlay styles (modal, drawer, command palette, toasts)
-    │   ├── widgets.css                  # Domain widgets (item cards, visuals, match meter, charts)
+    │   ├── primitives.css               # Cards, grids, stat cards, buttons & badges
+    │   ├── forms-tables.css             # Forms, filter chips, tables & segmented toggle
+    │   ├── feedback.css                 # Stepper, callouts, detail KV lists & empty states
+    │   ├── overlays.css                 # Modal, drawer, command palette & toasts
+    │   ├── widgets.css                  # Item visuals, category themes, item cards & match meter
+    │   ├── charts.css                   # Recovery trend, category/location/aging charts & animations
     │   └── pages.css                    # Auth split, hero banner, receipt & chart styles
     └── utils/
-        ├── format.js                    # ID generators, date/time helpers, match scoring & CSV export
+        ├── csv.js                       # RFC 4180 CSV export helper
+        ├── date.js                      # Date/time formatting & ISO helpers
+        ├── id.js                        # Sequential ID generator & initials helper
+        ├── matching.js                  # Weighted lost/found similarity scoring
         └── rbac.js                      # Permissions matrix, role helpers & route access checks
 ```
 
