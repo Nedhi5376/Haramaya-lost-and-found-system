@@ -7,6 +7,7 @@
 **Live Docs:** `/swagger` (enabled in Development once `backend/` is running; mirrors this contract)  
 **Module Guide:** [`backend-modules.md`](./backend-modules.md) (how each backend module/feature works)  
 **Latest Backend Integration Update (2026-12-30):** [`backend-update-2026-12-30.md`](./backend-update-2026-12-30.md) (current role access, endpoints, response behavior, database status, and verification)
+**US-01 / US-02 test cases:** [`us-01-us-02-acceptance-tests.md`](./us-01-us-02-acceptance-tests.md) (criterion-by-criterion backend tests and frontend-only checks)
 
 > **Rule:** Neither team silently changes an agreed endpoint, field name, status string, or error format. Any change requires approval from both Yihune and Nedhi and an update to this file first.
 

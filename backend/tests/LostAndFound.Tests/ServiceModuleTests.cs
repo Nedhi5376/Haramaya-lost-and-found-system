@@ -42,9 +42,12 @@ public class ServiceModuleTests
             Email = "new.person@example.test",
             Password = "Password123!"
         });
+        var storedUser = await test.Db.Users.SingleAsync(candidate => candidate.UserId == user.UserId);
 
         Assert.Equal("Campus User", user.RoleName);
         Assert.False(string.IsNullOrWhiteSpace(login.Token));
+        Assert.NotEqual("Password123!", storedUser.PasswordHash);
+        Assert.True(BCrypt.Net.BCrypt.Verify("Password123!", storedUser.PasswordHash));
     }
 
     [Fact]
