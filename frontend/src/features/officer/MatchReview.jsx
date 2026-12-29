@@ -5,7 +5,8 @@ import Badge from "../../components/ui/Badge";
 import Button from "../../components/ui/Button";
 import Field from "../../components/ui/Field";
 import EmptyState from "../../components/ui/EmptyState";
-import { computeMatchScore, formatDisplayDate } from "../../utils/format";
+import { formatDisplayDate } from "@/utils/date";
+import { computeMatchScore } from "@/utils/matching";
 
 export default function MatchReview({ matches, reports, items, onResolve }) {
   const [selectedId, setSelectedId] = useState(matches[0]?.id || "");

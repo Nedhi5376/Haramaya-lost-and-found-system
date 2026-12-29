@@ -5,7 +5,7 @@ import Field from "../../components/ui/Field";
 import Badge from "../../components/ui/Badge";
 import Button from "../../components/ui/Button";
 import EmptyState from "../../components/ui/EmptyState";
-import { formatDisplayDate } from "../../utils/format";
+import { formatDisplayDate } from "@/utils/date";
 
 export default function ClaimReview({ claims, items, initialId, onDecide }) {
   const reviewable = claims.filter((c) => c.status !== "Returned");

@@ -5,8 +5,8 @@ import Field from "../../components/ui/Field";
 import Button from "../../components/ui/Button";
 import Badge from "../../components/ui/Badge";
 import EmptyState from "../../components/ui/EmptyState";
-import { STORAGE_SLOTS } from "../../data/constants";
-import { formatDisplayDate, getTodayIsoDate } from "../../utils/format";
+import { STORAGE_SLOTS } from "@/constants";
+import { formatDisplayDate, getTodayIsoDate } from "@/utils/date";
 
 export default function IntakeForm({ items, initialId, onCancel, onSubmit, onReject }) {
   const awaiting = items.filter((i) => ["Awaiting intake", "Pending Verification"].includes(i.status));
