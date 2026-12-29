@@ -309,7 +309,7 @@
   "errors": null
 }
 ```
-* **Validation & Errors:** `400` model validation for missing `dateLost` / zero `categoryId`/`locationId`, missing title/description, title > 100 chars, description > 1000 chars · `400` future `dateLost`, inactive category/location · `401` unauthenticated · `403` not report owner · `404` report/category/location not found · `409` `"Only Open lost reports can be modified."`
+* **Validation & Errors:** `400` model validation for missing `dateLost` / zero `categoryId`/`locationId`, missing title/description, title > 100 chars, description > 1000 chars · `400` future `dateLost`, inactive category/location · `401` unauthenticated · `403` not report owner · `404` report/category/location not found · `409` `"Matched or resolved reports cannot be modified."` when the report is not Open
 
 #### 1a. Replace or Remove Lost Report Photo
 * `PUT /api/lost-reports/{id}/photo` — authenticated report owner; report must be `Open`. Request is `multipart/form-data` with required `photo` (`image/jpeg` or `image/png`, maximum 2 MB); validates file signature and replaces any existing photo. Returns `200` with the updated report response and its new `photoUrl`.
@@ -332,7 +332,7 @@
   }
 }
 ```
-* **Validation & Errors:** `401` unauthenticated · `403` not report owner · `404` report not found · `409` `"Only Open lost reports can be cancelled."`
+* **Validation & Errors:** `401` unauthenticated · `403` not report owner · `404` report not found · `409` `"Matched or resolved reports cannot be modified."` when the report is not Open
 
 ---
 

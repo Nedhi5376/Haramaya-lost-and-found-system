@@ -104,7 +104,7 @@ public class LostReportService : ILostReportService
         if (report.ReporterUserId != userId)
             throw new AppException("You can only modify your own lost reports.", StatusCodes.Status403Forbidden);
         if (report.Status != "Open")
-            throw new AppException("Only Open lost reports can be modified.", StatusCodes.Status409Conflict);
+            throw new AppException("Matched or resolved reports cannot be modified.", StatusCodes.Status409Conflict);
         return report;
     }
 
@@ -163,7 +163,7 @@ public class LostReportService : ILostReportService
             throw new AppException("You can only modify your own lost reports.", StatusCodes.Status403Forbidden);
 
         if (report.Status != "Open")
-            throw new AppException("Only Open lost reports can be modified.", StatusCodes.Status409Conflict);
+            throw new AppException("Matched or resolved reports cannot be modified.", StatusCodes.Status409Conflict);
 
         if (!request.DateLost.HasValue)
             throw new AppException("Date lost is required.", StatusCodes.Status400BadRequest);
@@ -206,7 +206,7 @@ public class LostReportService : ILostReportService
             throw new AppException("You can only modify your own lost reports.", StatusCodes.Status403Forbidden);
 
         if (report.Status != "Open")
-            throw new AppException("Only Open lost reports can be cancelled.", StatusCodes.Status409Conflict);
+            throw new AppException("Matched or resolved reports cannot be modified.", StatusCodes.Status409Conflict);
 
         var now = DateTime.UtcNow;
         report.Status = "Cancelled";

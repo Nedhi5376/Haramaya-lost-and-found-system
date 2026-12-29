@@ -146,8 +146,8 @@ User 1──* Match (matched by)    User 1──* Handover (handed by)
 | :--- | :--- | :--- | :--- |
 | `GET /api/lost-reports?status=&page=&pageSize=` | Authenticated, owner-scoped | `200` + `PagedResult<LostReportDetailDto>` newest first | `400` invalid status filter; `401` |
 | `GET /api/lost-reports/{id}` | Authenticated, owner only | `200` + `LostReportDetailDto` (includes `categoryName`, `locationName`, `photoUrl`, `matchId`, matched found item id/reference) | `401`; `403` `"You can only view your own lost reports."`; `404` |
-| `PUT /api/lost-reports/{id}` | Authenticated, owner only | `200` + `UpdatedLostReportResponseDto` (includes `updatedAt`) | `400` missing/zero ids, missing `dateLost`, validation/future date/inactive ref; `403` `"You can only modify your own lost reports."`; `404` report/category/location not found; `409` `"Only Open lost reports can be modified."` |
-| `PATCH /api/lost-reports/{id}/cancel` | Authenticated, owner only | `200` + `{ lostReportId, status: "Cancelled", updatedAt }` | `401`, `403`, `404`, `409` `"Only Open lost reports can be cancelled."` |
+| `PUT /api/lost-reports/{id}` | Authenticated, owner only | `200` + `UpdatedLostReportResponseDto` (includes `updatedAt`) | `400` missing/zero ids, missing `dateLost`, validation/future date/inactive ref; `403` `"You can only modify your own lost reports."`; `404` report/category/location not found; `409` `"Matched or resolved reports cannot be modified."` when status is not Open |
+| `PATCH /api/lost-reports/{id}/cancel` | Authenticated, owner only | `200` + `{ lostReportId, status: "Cancelled", updatedAt }` | `401`, `403`, `404`, `409` `"Matched or resolved reports cannot be modified."` when status is not Open |
 
 **How it works**
 - List/detail project `LostReportDetailDto` including match linkage and photo URL; list filters optional exact status and paginates with `PaginationHelper` (`totalPages` included).

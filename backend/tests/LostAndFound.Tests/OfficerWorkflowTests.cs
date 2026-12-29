@@ -44,6 +44,19 @@ public class OfficerWorkflowTests : IClassFixture<ApiFactory>
         Assert.Equal(HttpStatusCode.Created, matchStatus);
         Assert.Equal("Matched", matchJson.GetProperty("data").GetProperty("lostReportStatus").GetString());
 
+        var blockedEdit = new
+        {
+            title = "Cannot edit matched report", categoryId, locationId,
+            dateLost = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-1)).ToString("yyyy-MM-dd"),
+            description = "This matched report must remain unchanged."
+        };
+        var (matchedEditStatus, matchedEditJson) = await _client.PutJsonAsync($"/api/lost-reports/{lostId}", blockedEdit, abebe);
+        Assert.Equal(HttpStatusCode.Conflict, matchedEditStatus);
+        Assert.Equal("Matched or resolved reports cannot be modified.", matchedEditJson.GetProperty("message").GetString());
+        var (matchedCancelStatus, matchedCancelJson) = await _client.PatchJsonAsync($"/api/lost-reports/{lostId}/cancel", null, abebe);
+        Assert.Equal(HttpStatusCode.Conflict, matchedCancelStatus);
+        Assert.Equal("Matched or resolved reports cannot be modified.", matchedCancelJson.GetProperty("message").GetString());
+
         var (dupMatchStatus, _) = await _client.PostJsonAsync("/api/officer/matches", matchBody, officer);
         Assert.Equal(HttpStatusCode.Conflict, dupMatchStatus);
 
@@ -111,6 +124,12 @@ public class OfficerWorkflowTests : IClassFixture<ApiFactory>
         var handoverData = handoverJson.GetProperty("data");
         Assert.Equal("Returned", handoverData.GetProperty("itemStatus").GetString());
         Assert.Equal("Resolved", handoverData.GetProperty("lostReportStatus").GetString());
+        var (resolvedEditStatus, resolvedEditJson) = await _client.PutJsonAsync($"/api/lost-reports/{lostId}", blockedEdit, abebe);
+        Assert.Equal(HttpStatusCode.Conflict, resolvedEditStatus);
+        Assert.Equal("Matched or resolved reports cannot be modified.", resolvedEditJson.GetProperty("message").GetString());
+        var (resolvedCancelStatus, resolvedCancelJson) = await _client.PatchJsonAsync($"/api/lost-reports/{lostId}/cancel", null, abebe);
+        Assert.Equal(HttpStatusCode.Conflict, resolvedCancelStatus);
+        Assert.Equal("Matched or resolved reports cannot be modified.", resolvedCancelJson.GetProperty("message").GetString());
         var handoverId = handoverData.GetProperty("handoverId").GetInt32();
         Assert.Equal("****3/15", handoverData.GetProperty("idDocumentNumberMasked").GetString());
         Assert.Equal("Found Laptop", handoverData.GetProperty("foundItemTitle").GetString());

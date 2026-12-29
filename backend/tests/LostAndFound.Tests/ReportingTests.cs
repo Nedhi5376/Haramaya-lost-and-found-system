@@ -10,7 +10,7 @@ public class ReportingTests : IClassFixture<ApiFactory>
     public ReportingTests(ApiFactory factory) => _client = factory.CreateClient();
 
     [Fact]
-    public async Task CreateLostReport_WithPngPhoto_Returns201AndPhotoUrl()
+    public async Task US03_AC1_ValidLostReportIsOpenAndReturnsReferenceCode()
     {
         var abebe = await _client.LoginAbebeAsync();
         var admin = await _client.LoginAdminAsync();
@@ -39,7 +39,7 @@ public class ReportingTests : IClassFixture<ApiFactory>
     }
 
     [Fact]
-    public async Task CreateLostReport_FutureDate_Returns400()
+    public async Task US03_AC2_FutureLostDateIsRejectedWithSpecifiedMessage()
     {
         var abebe = await _client.LoginAbebeAsync();
         var admin = await _client.LoginAdminAsync();
@@ -64,7 +64,33 @@ public class ReportingTests : IClassFixture<ApiFactory>
     }
 
     [Fact]
-    public async Task CreateFoundItem_ReturnsPendingAndHidesPrivateDetails()
+    public async Task US03_AC3_InvalidOrOversizedPhotoIsRejectedWithFileMessage()
+    {
+        var abebe = await _client.LoginAbebeAsync();
+        var admin = await _client.LoginAdminAsync();
+        var categoryId = await _client.GetCategoryIdAsync(admin);
+        var locationId = await _client.GetLocationIdAsync(admin);
+        var fields = new Dictionary<string, string>
+        {
+            ["title"] = "Lost Camera", ["categoryId"] = categoryId.ToString(),
+            ["locationId"] = locationId.ToString(),
+            ["dateLost"] = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-1)).ToString("yyyy-MM-dd"),
+            ["description"] = "Camera lost near the cafeteria."
+        };
+
+        var (typeStatus, typeJson) = await _client.PostMultipartAsync("/api/lost-reports", fields,
+            ("photo", "camera.gif", "image/gif", new byte[] { 0x47, 0x49, 0x46, 0x38 }), abebe);
+        Assert.Equal(HttpStatusCode.BadRequest, typeStatus);
+        Assert.Equal("Only JPG and PNG images are allowed.", typeJson.GetProperty("message").GetString());
+
+        var (sizeStatus, sizeJson) = await _client.PostMultipartAsync("/api/lost-reports", fields,
+            ("photo", "camera.png", "image/png", new byte[2 * 1024 * 1024 + 1]), abebe);
+        Assert.Equal(HttpStatusCode.BadRequest, sizeStatus);
+        Assert.Equal("Photo size must be 2 MB or less.", sizeJson.GetProperty("message").GetString());
+    }
+
+    [Fact]
+    public async Task US04_AC1_ValidFoundReportIsPendingAndPrivateDetailsAreOfficerOnly()
     {
         var chaltu = await _client.LoginChaltuAsync();
         var admin = await _client.LoginAdminAsync();
@@ -85,10 +111,58 @@ public class ReportingTests : IClassFixture<ApiFactory>
         var data = json.GetProperty("data");
         Assert.Equal("Pending Verification", data.GetProperty("status").GetString());
         Assert.False(data.TryGetProperty("privateDetails", out _));
+
+        var foundId = data.GetProperty("foundItemId").GetInt32();
+        var officer = await _client.LoginOfficerAsync();
+        var (pendingStatus, pendingJson) = await _client.GetJsonAsync("/api/officer/found-items/pending", officer);
+        Assert.Equal(HttpStatusCode.OK, pendingStatus);
+        Assert.Contains(pendingJson.GetProperty("data").EnumerateArray(), item =>
+            item.GetProperty("foundItemId").GetInt32() == foundId &&
+            item.GetProperty("privateDetails").GetString() == "Red notebook inside the front pocket.");
     }
 
     [Fact]
-    public async Task EditAndCancelLostReport_OwnerFlow_EnforcesOwnershipAndStatus()
+    public async Task US04_AC2_PendingFoundItemIsHiddenUntilOfficerVerifiesIt()
+    {
+        var reporter = await _client.LoginChaltuAsync();
+        var user = await _client.LoginAbebeAsync();
+        var officer = await _client.LoginOfficerAsync();
+        var admin = await _client.LoginAdminAsync();
+        var categoryId = await _client.GetCategoryIdAsync(admin);
+        var locationId = await _client.GetLocationIdAsync(admin);
+        var (foundId, _) = await _client.CreateFoundItemAsync(reporter, categoryId, locationId, "US04 visibility item");
+
+        var (beforeStatus, beforeJson) = await _client.GetJsonAsync("/api/found-items?keyword=US04%20visibility%20item", user);
+        Assert.Equal(HttpStatusCode.OK, beforeStatus);
+        Assert.DoesNotContain(beforeJson.GetProperty("data").GetProperty("items").EnumerateArray(), item =>
+            item.GetProperty("foundItemId").GetInt32() == foundId);
+
+        await _client.VerifyFoundItemAsync(officer, foundId, "BIN-US04");
+        var (afterStatus, afterJson) = await _client.GetJsonAsync("/api/found-items?keyword=US04%20visibility%20item", user);
+        Assert.Equal(HttpStatusCode.OK, afterStatus);
+        Assert.Contains(afterJson.GetProperty("data").GetProperty("items").EnumerateArray(), item =>
+            item.GetProperty("foundItemId").GetInt32() == foundId && item.GetProperty("status").GetString() == "Available");
+    }
+
+    [Fact]
+    public async Task US04_AC3_FutureFoundDateIsRejectedWithSpecifiedMessage()
+    {
+        var chaltu = await _client.LoginChaltuAsync();
+        var admin = await _client.LoginAdminAsync();
+        var categoryId = await _client.GetCategoryIdAsync(admin);
+        var locationId = await _client.GetLocationIdAsync(admin);
+        var (status, json) = await _client.PostJsonAsync("/api/found-items", new
+        {
+            title = "Future found item", categoryId, locationId,
+            dateFound = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(1)).ToString("yyyy-MM-dd"),
+            publicDescription = "This item date is in the future."
+        }, chaltu);
+        Assert.Equal(HttpStatusCode.BadRequest, status);
+        Assert.Equal("Date found cannot be in the future.", json.GetProperty("message").GetString());
+    }
+
+    [Fact]
+    public async Task US05_AC1_OwnerCanEditAndCancelOpenReport()
     {
         var abebe = await _client.LoginAbebeAsync();
         var chaltu = await _client.LoginChaltuAsync();
@@ -107,6 +181,8 @@ public class ReportingTests : IClassFixture<ApiFactory>
             description = "Hijacked description with enough text."
         }, chaltu);
         Assert.Equal(HttpStatusCode.Forbidden, nonOwnerStatus);
+        var (nonOwnerCancelStatus, _) = await _client.PatchJsonAsync($"/api/lost-reports/{lostId}/cancel", null, chaltu);
+        Assert.Equal(HttpStatusCode.Forbidden, nonOwnerCancelStatus);
 
         var (editStatus, editJson) = await _client.PutJsonAsync($"/api/lost-reports/{lostId}", new
         {
