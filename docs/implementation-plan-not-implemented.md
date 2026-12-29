@@ -19,6 +19,90 @@
 
 ---
 
+## Implementation & Testing Process (How Each Feature Gets Done)
+
+This is the repeatable process for implementing any NOT-implemented feature and verifying it before telling the team it is ready.
+
+### Step 1 — Contract First (before code)
+1. Open `docs/api-contract.md`.
+2. Add the new endpoint(s): method, route, request body, response shape, success/error codes, access role.
+3. If the feature changes an existing endpoint/field/status/error, note the change clearly.
+4. If the feature needs a new table or column, note the schema change here (team agreement required).
+5. Commit the contract change to `be/module-hardening-docs-tests`.
+
+### Step 2 — Schema Change (if needed)
+1. Add the model property or new model class under `backend/src/LostAndFound.Api/Models/`.
+2. Update `AppDbContext.cs` (DbSet + OnModelCreating constraints/indexes).
+3. Run `dotnet ef migrations add <Name>` to create the EF migration.
+4. Update `docs/gap-analysis.md` if the 9-table baseline changes (requires team agreement).
+5. Run `dotnet build` to confirm migration compiles.
+
+### Step 3 — Service Layer
+1. Add interface under `backend/src/LostAndFound.Api/Services/Interfaces/I*Service.cs`.
+2. Add implementation under `backend/src/LostAndFound.Api/Services/*Service.cs`.
+3. Follow the `ClaimService` pattern: validate input → load from DB → apply business rules → `AppException` for errors → save changes → return DTO.
+4. Register in `Program.cs`: `builder.Services.AddScoped<I*Service, *Service>();`.
+
+### Step 4 — Controller
+1. Add controller under `backend/src/LostAndFound.Api/Controllers/*Controller.cs`.
+2. Use `[ApiController]`, `[Route("api/...")]`, `[Authorize(Roles = "...")]`.
+3. Thin controller: call service, return `ApiResponse<T>.Ok(...)` or status code.
+4. Add `[ProducesResponseType]` for every success/error code.
+5. Add XML doc comments (they feed Swagger).
+
+### Step 5 — DTOs
+1. Add request/response DTOs under `backend/src/LostAndFound.Api/DTOs/*/`.
+2. Use DataAnnotations for validation (`[Required]`, `[Range]`, `[MaxLength]`, `[Phone]` etc.).
+3. Never expose `PasswordHash`, `PrivateDetails`, or raw handover ID numbers in Campus User responses.
+
+### Step 6 — Swagger / OpenAPI
+1. XML comments are auto-included (already configured in `Program.cs`).
+2. `SwaggerAuthorizationFilter` adds `**Access:**` role notes automatically.
+3. Verify new endpoints appear at `/swagger` after running the API.
+
+### Step 7 — Tests (mandatory before telling team "done")
+1. Add xUnit integration test(s) under `backend/tests/LostAndFound.Tests/`.
+2. Use `WebApplicationFactory<Program>` + isolated temp SQLite (same pattern as `P0FixesTests`, `OfficerWorkflowTests`).
+3. Test: happy path, auth failure (401/403), validation failure (400), not found (404), conflict (409).
+4. Run `cd backend && dotnet test` → must be **all passed, 0 failed**.
+
+### Step 8 — Build Verification
+1. Run `cd backend && dotnet build` → must be **0 warnings, 0 errors**.
+2. Run `cd backend && dotnet test` → must be **all passed**.
+
+### Step 9 — Documentation Update
+1. Update `docs/backend-modules.md` if module behavior changes.
+2. Update `docs/gap-analysis.md` to mark the item as **Fixed** (or move from Deferred → In Progress).
+3. Update this `docs/implementation-plan-not-implemented.md` to mark the item **Done**.
+4. Update `docs/backend-update-<date>.md` with the new feature if it is user-facing.
+
+### Step 10 — Commit & Notify Team
+1. Commit all changes (code + tests + docs) to `be/module-hardening-docs-tests`.
+2. Push to `origin/be/module-hardening-docs-tests`.
+3. Notify the team (Nedhi, Burka, Yihune) via chat with:
+   - Feature implemented + endpoint(s)
+   - Test results (`dotnet test`: X/Y passed)
+   - Build result (0 warnings/0 errors)
+   - Link to `docs/api-contract.md` for frontend to review
+4. Open PR when ready for merge to `backend`/`main`.
+
+---
+
+### Definition of Done (per feature)
+- [ ] `docs/api-contract.md` updated (contract first)
+- [ ] Model + EF migration (if schema change)
+- [ ] Service interface + implementation
+- [ ] Controller with `[Authorize]` + Swagger docs
+- [ ] DI registered in `Program.cs`
+- [ ] Integration test(s) added
+- [ ] `dotnet build`: 0 warnings / 0 errors
+- [ ] `dotnet test`: all passed
+- [ ] `docs/gap-analysis.md` status updated
+- [ ] Committed and pushed to `be/module-hardening-docs-tests`
+- [ ] Team notified
+
+---
+
 ## Priority Tiers
 
 | Tier | Focus | Items |
@@ -516,5 +600,76 @@
 ## Immediate Next Step
 
 Pick one item to start with. Recommended first: **CI workflow (P0-5)** — it's low-risk, fast, and protects every change that follows.
+
+Which item would you like me to implement first? I can start with the contract update in `docs/api-contract.md`, then the code, tests, and docs for that single item.
+
+---
+
+## How Others Can Verify (Team Checklist After Each Implementation)
+
+When a backend developer says a feature is "done," anyone on the team can verify it in 5 minutes:
+
+### 1. Pull the branch
+```bash
+git fetch origin
+git checkout be/module-hardening-docs-tests
+git pull origin be/module-hardening-docs-tests
+```
+
+### 2. Build
+```bash
+cd backend
+dotnet build
+```
+**Expected:** `Build succeeded. 0 Warning(s) 0 Error(s)`
+
+### 3. Test
+```bash
+dotnet test
+```
+**Expected:** `Passed! - Failed: 0, Passed: N, Skipped: 0, Total: N` (N should be 34 or more, growing as features are added)
+
+### 4. Run the API and inspect Swagger
+```bash
+cd src/LostAndFound.Api
+ASPNETCORE_ENVIRONMENT=Development dotnet run
+```
+Open `https://localhost:5001/swagger` (or the URL shown in terminal).
+- New endpoints appear with `**Access:**` role notes
+- Login with demo account, test the new endpoint directly
+
+### 5. Review the contract
+Open `docs/api-contract.md` and find the new endpoint under the relevant section. Confirm:
+- Route and method match what was implemented
+- Request/response fields are documented
+- Error codes (400/401/403/404/409) are listed
+- Access role is correct
+
+### 6. Confirm what is NOT implemented
+If a feature is in Section 3 of `docs/backend-update-2026-12-28.md` (NOT Implemented Yet), the frontend should **not** assume the endpoint exists. Keep mock data or label the screen as planned/mock.
+
+---
+
+### Communication Template (to send to team after each feature)
+
+```
+✅ Backend feature implemented: <Feature Name>
+
+Endpoint(s):
+- GET/POST/PATCH/DELETE /api/...
+
+Tests: dotnet test → N/N passed
+Build: dotnet build → 0 warnings / 0 errors
+
+Contract: docs/api-contract.md (section X)
+Docs: docs/gap-analysis.md (status updated)
+
+Frontend: endpoint is ready to wire. Swagger at /swagger when running locally.
+NOT implemented (still mock): <list any related NOT-implemented items if relevant>
+
+PR: https://github.com/Nedhi5376/Haramaya-lost-and-found-system/pull/new/be/module-hardening-docs-tests
+```
+
+---
 
 Which item would you like me to implement first? I can start with the contract update in `docs/api-contract.md`, then the code, tests, and docs for that single item.
