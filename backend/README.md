@@ -3,7 +3,7 @@
 # ⚙️ Backend — ASP.NET Core Web API (`LostAndFound.Api`)
 
 ![ASP.NET Core](https://img.shields.io/badge/ASP.NET%20Core-Web%20API-512BD4?style=for-the-badge&logo=dotnet&logoColor=white)
-![SQLite](https://img.shields.io/badge/SQLite-3NF%20%7C%209%20Tables-003B57?style=for-the-badge&logo=sqlite&logoColor=white)
+![SQLite](https://img.shields.io/badge/SQLite-11%20Runtime%20Tables-003B57?style=for-the-badge&logo=sqlite&logoColor=white)
 ![JWT Auth](https://img.shields.io/badge/Auth-JWT%20%2B%20RBAC-000000?style=for-the-badge&logo=jsonwebtokens&logoColor=white)
 ![Swagger](https://img.shields.io/badge/Docs-Swagger%20%2F%20OpenAPI-85EA2D?style=for-the-badge&logo=swagger&logoColor=black)
 ![Status](https://img.shields.io/badge/Status-US--01%20to%20US--14%20Implemented-2EA44F?style=for-the-badge)
@@ -18,10 +18,10 @@
 
 ## 📌 Overview
 
-This folder contains the ASP.NET Core Web API implementing **US-01 through US-14** for the Lost and Found Item Management System, backed by **SQLite** for local development. Deliverable 2 is the original nine-relation SQL Server logical schema; the runtime adds audit/notification tables, and SQL Server deployment migrations are not yet implemented.
+This folder contains the ASP.NET Core Web API for the core workflows in **US-01 through US-14**, backed by **SQLite** for local development. Deliverable 2 is the original nine-relation SQL Server logical schema. The SQLite runtime has the nine core tables plus `AuditEvents` and `Notifications` (11 total); SQL Server deployment migrations are not yet implemented. See the gap analysis for deferred product and deployment work.
 
 - **Layered Architecture:** `Middleware` → `Controllers` → `Services` (`Interfaces` + Implementations) → `Data` / `Models`
-- **9 Normalized Tables (3NF):** 16 foreign keys with `ON DELETE NO ACTION`, `CHECK` constraints, and filtered unique indexes
+- **Database:** 9 core normalized tables from Deliverable 2 plus 2 runtime tables (`AuditEvents`, `Notifications`); 18 runtime foreign keys, `CHECK` constraints, and filtered unique indexes
 - **14 User Stories:** `US-01` through `US-14` — live contract in [`docs/api-contract.md`](../docs/api-contract.md)
 - **Strict Separation:** Controllers handle HTTP only; Services own business rules, validations, and DB transactions
 - **Contract-First Swagger:** XML comments and `ProducesResponseType` annotations keep `/swagger` in sync with the API contract
@@ -36,7 +36,7 @@ This folder contains the ASP.NET Core Web API implementing **US-01 through US-14
 | **Module & Operation Guide** | [`docs/backend-modules.md`](../docs/backend-modules.md) — how each module/feature works, business rules, status flows, and verification notes |
 | **Latest Backend Update** | [`docs/backend-update-2026-12-30.md`](../docs/backend-update-2026-12-30.md) — current roles, endpoints, frontend integration notes, and verification |
 | **Gap Analysis & Backlog** | [`docs/gap-analysis.md`](../docs/gap-analysis.md) — module-by-module audit, what is fixed vs. deferred, remaining risks |
-| **Live Swagger** | `/swagger` (Development) — every endpoint lists summary, `**Access:**` role note, request schema, and all response codes |
+| **Live Swagger** | `/swagger` (Development) — generated `/api` operations list summaries, `**Access:**` notes, request schemas, and controller-declared response codes. Health routes are documented separately and are not currently in generated OpenAPI. |
 | **Demo Data** | [`docs/demo-data.md`](../docs/demo-data.md) — seeded accounts, categories, locations, and sample records |
 | **Git Workflow** | [`docs/contributing.md`](../docs/contributing.md) — branch from `backend`, open `be/us-xx-*` PRs into `backend` |
 | **Protected Shared Files** | Only **Yihune Belay** edits `Program.cs` and `AppDbContext.cs` directly (coordinate before changes) |
@@ -86,9 +86,10 @@ This folder contains the ASP.NET Core Web API implementing **US-01 through US-14
   `SeedData` auto-applies EF migrations on startup (3 roles + default Admin `admin@haramaya.edu.et` / `ChangeMe@123`, change before any shared demo). In Development, `DemoDataSeeder` also seeds demo accounts, categories, locations, and sample reports idempotently (see [`docs/demo-data.md`](../docs/demo-data.md)).
 - **Build solution:** from `backend/`, `dotnet build` (builds both the API project and the test project in `LostAndFound.sln`).
 - **Swagger:** open `/swagger` (URL printed by `dotnet run`) → `POST /api/auth/login` → copy `data.token` → **Authorize** → paste token.
-- **Testing:** from `backend/`, run `dotnet test` — 34 xUnit integration tests in `tests/LostAndFound.Tests/` boot the real API via `WebApplicationFactory<Program>` against an isolated temporary SQLite database per test class (auto-skipping manual Swagger checks for auth, reporting, officer workflow, admin, reports, reference data, token revalidation, new endpoints, profile/password, admin create/reset, claim withdrawal, and pagination edge cases).
+- **Testing:** from `backend/`, run `dotnet test LostAndFound.sln` — 63 tests (50 HTTP integration tests and 13 direct service tests). Latest verified result: 63 passed, 0 failed, 0 skipped. Integration tests boot the API through `WebApplicationFactory<Program>` with temporary SQLite databases.
 - **Uploaded photos:** served from `/uploads/lost-photos/` (only real JPEG/PNG bytes up to 2 MB accepted; `/uploads` is still public static content, documented limitation).
 - **JWT config:** `Jwt:Issuer`/`Jwt:Audience` required; `Jwt:Key` required with ≥ 32 UTF-8 bytes and validated fail-fast at startup. Tokens are revalidated against the live user/role on every request, so deactivation and role changes take effect immediately.
+- **Deployment config:** set `Cors:AllowedOrigins` to the frontend origin; it is empty by default. Set `Https:Enabled=true` to enable HTTPS redirection/HSTS outside Development. Production per-IP limits cover auth (30/min), report/claim submissions (10/min), and admin writes (20/min).
 
 ---
 
@@ -102,7 +103,7 @@ This folder contains the ASP.NET Core Web API implementing **US-01 through US-14
 | — | `GET /api/reference/categories` · `GET /api/reference/locations` | Any authenticated role |
 | US-03 | `POST /api/lost-reports` (multipart/form-data) | Campus User only |
 | US-04 | `POST /api/found-items` | Campus User only |
-| US-05 | `GET /api/lost-reports` · `GET/PUT /api/lost-reports/{id}` · `PATCH /api/lost-reports/{id}/cancel` | Campus User — owner only |
+| US-05 | `GET /api/lost-reports` · `GET/PUT /api/lost-reports/{id}` · `PUT /api/lost-reports/{id}/photo` · `DELETE /api/lost-reports/{id}/photo` · `PATCH /api/lost-reports/{id}/cancel` | Campus User — owner only; report must be Open for edits, photo changes, and cancel |
 | US-06 | `GET /api/found-items` · `GET /api/found-items/{id}` | Authenticated (any role) |
 | — | `PUT/DELETE /api/found-items/{id}` | Authenticated reporter — `Pending Verification` only |
 | US-07 | `GET /api/officer/found-items/pending` · `GET /api/officer/found-items` · `GET /api/officer/found-items/{id}` · `PATCH .../verify` · `PATCH .../reject` | Lost & Found Officer |
@@ -110,13 +111,15 @@ This folder contains the ASP.NET Core Web API implementing **US-01 through US-14
 | US-09 | `POST /api/claims` · `DELETE /api/claims/{id}` (withdraw pending) | Campus User only |
 | US-10 | `GET /api/officer/claims/pending` · `GET /api/officer/claims/approved?readyOnly=` · `PATCH .../approve` · `PATCH .../reject` | Lost & Found Officer |
 | US-11 | `POST/GET /api/officer/handovers` · `GET /api/officer/handovers/{id}` | Lost & Found Officer |
-| US-12 | `GET /api/my-activity` | Authenticated (any role; own records only) |
-| US-13 | `GET/POST /api/admin/categories` · `PUT/DELETE /api/admin/categories/{id}` · `GET/POST /api/admin/locations` · `PUT/DELETE /api/admin/locations/{id}` · `GET/POST /api/admin/users` · `PATCH /api/admin/users/{id}` · `POST /api/admin/users/{id}/reset-password` · `GET /api/admin/roles` | System Administrator |
+| US-12 | `GET /api/my-activity` · `GET /api/notifications?isRead=&page=&pageSize=` · `GET /api/notifications/unread-count` · `PATCH /api/notifications/{notificationId}/read` · `PATCH /api/notifications/read-all` | Authenticated (any role; own records/notifications only) |
+| US-13 | `GET/POST /api/admin/categories` · `PUT/DELETE /api/admin/categories/{id}` · `GET/POST /api/admin/locations` · `PUT/DELETE /api/admin/locations/{id}` · `GET/POST /api/admin/users` · `PATCH /api/admin/users/{id}` · `POST /api/admin/users/{id}/reset-password` · `GET /api/admin/roles` · `GET /api/audit?action=&entityType=&userId=&from=&to=&page=&pageSize=` | System Administrator |
 | US-14 | `GET /api/reports/summary?startDate=&endDate=` | Officer or System Administrator |
 
-**Pagination:** `GET /api/found-items`, `/api/lost-reports`, `/api/officer/found-items`, `/api/officer/matches`, and `/api/officer/handovers` return `PagedResult<T>` `{ items, totalCount, page, pageSize, totalPages }` (`page` ≥ 1, `pageSize` clamped 1–100, default 12).
+**Pagination:** Found search, lost-report list, officer inventory/matches/handovers, notifications, and audit return `PagedResult<T>` `{ items, totalCount, page, pageSize, totalPages }`. Standard lists and notifications default to `page=1&pageSize=12`; audit defaults to `page=1&pageSize=20`. Standard lists clamp page values; notification and audit callers should send `page >= 1` and `pageSize` from 1 to 100.
 
-**Response envelope:** every endpoint returns `{ success, message, data, errors }` for both success and errors, including `401` and `403` (handled in `Program.cs` JWT events) and model-validation failures (`ApiResponse<object>`).
+**Response envelope:** JSON API responses use `{ success, message, data, errors }` for success and errors, including `401`/`403` and model-validation failures. Health responses use the same envelope. Photo URLs return image bytes.
+
+**Health routes:** `GET /health`, `/health/live`, and `/health/ready` are public. They return `200` when healthy and `503` when selected checks are unhealthy; these routes are not currently listed in generated Swagger.
 
 ---
 
@@ -149,6 +152,8 @@ backend/
 │       │   ├── OfficerController.cs      # US-07, US-08, US-10, US-11 + inventory/matches/handover history
 │       │   ├── AdminController.cs        # US-13 categories & locations
 │       │   ├── AdminUsersController.cs   # US-13 users/roles/reset-password
+│       │   ├── AuditController.cs        # Administrator audit query
+│       │   ├── NotificationController.cs # Caller-scoped in-app notifications
 │       │   └── ReportsController.cs      # US-14
 │       │
 │       ├── Data/                         # Database setup & migrations
@@ -157,10 +162,10 @@ backend/
 │       │   ├── DemoDataSeeder.cs         # Development-only idempotent demo data
 │       │   └── Migrations/               # EF Core generated migration
 │       │
-│       ├── Models/                       # 9 database entities (1:1 with Deliverable 2)
+│       ├── Models/                       # 9 core entities plus AuditEvent and Notification
 │       │   ├── Role.cs, User.cs, ItemCategory.cs, CampusLocation.cs
 │       │   ├── LostReport.cs, FoundItem.cs, Match.cs, Claim.cs
-│       │   └── Handover.cs
+│       │   └── Handover.cs, AuditEvent.cs, Notification.cs
 │       │
 │       ├── DTOs/                         # Request/Response shapes (never expose PasswordHash / PrivateDetails)
 │       │   ├── Common/                   # ApiResponse<T>, PagedResult<T>
@@ -173,6 +178,8 @@ backend/
 │       │   ├── Officer/                  # US-07, US-08, US-10, US-11 + inventory/matches/handover DTOs
 │       │   ├── Dashboard/                # US-12
 │       │   ├── Admin/                    # US-13
+│       │   ├── Audit/                    # Audit event response/query DTOs
+│       │   ├── Notification/             # Notification DTO
 │       │   └── Reports/                  # US-14
 │       │
 │       ├── Services/                     # Business rules, validations & DB transactions
@@ -187,7 +194,9 @@ backend/
 │       │   ├── MyActivityService.cs      # US-12 post-handover-aware dashboard (Yihune)
 │       │   ├── AdminService.cs           # US-13 categories & locations (Burka)
 │       │   ├── AdminUserService.cs       # US-13 users/roles/reset-password (Burka)
-│       │   └── ReportService.cs          # US-14 (Yihune)
+│       │   ├── ReportService.cs          # US-14 (Yihune)
+│       │   ├── AuditService.cs           # Audit event queries and logging
+│       │   └── NotificationService.cs    # In-app list/read/count operations
 │       │
 │       ├── Helpers/                      # Small reusable utilities
 │       │   ├── JwtTokenHelper.cs         # Generates signed JWT with UserId, Email, Role claims
@@ -199,8 +208,11 @@ backend/
 │       │   ├── SwaggerAuthorizationFilter.cs  # Appends access/role notes to Swagger
 │       │   └── AppException.cs           # Typed business error -> GlobalExceptionMiddleware
 │       │
-│       ├── Middleware/
-│       │   └── GlobalExceptionMiddleware.cs  # Catches errors -> standard JSON envelope
+│       ├── Middleware/                   # Error, audit action, correlation ID, security headers
+│       │   ├── GlobalExceptionMiddleware.cs
+│       │   ├── AuditActionFilter.cs
+│       │   ├── CorrelationIdMiddleware.cs
+│       │   └── SecurityHeadersMiddleware.cs
 │       │
 │       ├── Uploads/
 │       │   └── lost-photos/              # Stored lost report photos (ignored in .gitignore)
@@ -217,5 +229,6 @@ backend/
         ├── ReportingTests.cs             # US-03–US-06
         ├── OfficerWorkflowTests.cs       # US-07–US-11 end-to-end
         ├── AdminAndReportsTests.cs       # US-12–US-14
-        └── P0FixesTests.cs               # Reference, validation dates, live tokens, list/detail/inventory/matches/approved/handover, upload signature, pagination
+        ├── P0FixesTests.cs               # Reference, validation dates, live tokens, list/detail/inventory/matches/approved/handover, upload signature, pagination
+        └── ServiceModuleTests.cs          # 13 direct service tests, including audit and notifications
 ```
