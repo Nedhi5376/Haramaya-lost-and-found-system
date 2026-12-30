@@ -13,13 +13,8 @@ public class ClaimService : IClaimService
     private static readonly Regex PhoneRegex = new(@"^\+?[0-9][0-9\s\-()]{5,23}$", RegexOptions.Compiled);
 
     private readonly AppDbContext _db;
-    private readonly INotificationService _notifications;
 
-    public ClaimService(AppDbContext db, INotificationService notifications)
-    {
-        _db = db;
-        _notifications = notifications;
-    }
+    public ClaimService(AppDbContext db) => _db = db;
 
     public async Task<ClaimSubmittedResponseDto> SubmitClaimAsync(int userId, CreateClaimRequest request)
     {
@@ -93,14 +88,6 @@ public class ClaimService : IClaimService
         {
             throw new AppException("You already have an active claim for this item.", StatusCodes.Status409Conflict);
         }
-
-        await _notifications.CreateAsync(
-            userId,
-            "Claim submitted",
-            $"Your claim for found item {request.FoundItemId} has been submitted and is pending review.",
-            "ClaimSubmitted",
-            "Claim",
-            claim.ClaimId);
 
         return new ClaimSubmittedResponseDto
         {

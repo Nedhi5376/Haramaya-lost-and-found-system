@@ -1,11 +1,9 @@
 using LostAndFound.Api.DTOs.Claims;
 using LostAndFound.Api.DTOs.Common;
 using LostAndFound.Api.Helpers;
-using LostAndFound.Api.Middleware;
 using LostAndFound.Api.Services.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.RateLimiting;
 
 namespace LostAndFound.Api.Controllers;
 
@@ -29,8 +27,6 @@ public class ClaimsController : ControllerBase
     /// Users cannot claim items they reported as found, and a matched item is reserved for the reporter of its matched lost report.
     /// </remarks>
     [HttpPost]
-    [AuditActionFilter("Submit", "Claim")]
-    [EnableRateLimiting("submissions")]
     [ProducesResponseType(typeof(ApiResponse<ClaimSubmittedResponseDto>), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status401Unauthorized)]
@@ -50,7 +46,6 @@ public class ClaimsController : ControllerBase
     /// </summary>
     /// <remarks>Only Pending claims can be withdrawn. Approved or Rejected claims stay in history.</remarks>
     [HttpDelete("{id:int}")]
-    [AuditActionFilter("Withdraw", "Claim")]
     [ProducesResponseType(typeof(ApiResponse<WithdrawnClaimResponseDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status403Forbidden)]
