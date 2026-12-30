@@ -232,6 +232,94 @@ public class ReportingTests : IClassFixture<ApiFactory>
     }
 
     [Fact]
+    public async Task US06_AC1_SearchRequiresKeywordCategoryLocationAndDateFiltersToMatch()
+    {
+        var admin = await _client.LoginAdminAsync();
+        var officer = await _client.LoginOfficerAsync();
+        var reporter = await _client.LoginChaltuAsync();
+        var user = await _client.LoginAbebeAsync();
+        var electronics = await _client.GetCategoryIdAsync(admin, "Electronics");
+        var books = await _client.GetCategoryIdAsync(admin, "Books & Notebooks");
+        var library = await _client.GetLocationIdAsync(admin, "Main Library");
+        var cafeteria = await _client.GetLocationIdAsync(admin, "Central Cafeteria");
+        var inRange = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-3));
+        var outOfRange = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-10));
+
+        async Task<int> CreateItem(string title, int categoryId, int locationId, DateOnly dateFound)
+        {
+            var (createStatus, createJson) = await _client.PostJsonAsync("/api/found-items", new
+            {
+                title,
+                categoryId,
+                locationId,
+                dateFound = dateFound.ToString("yyyy-MM-dd"),
+                publicDescription = "US06 shared keyword in public description.",
+                privateDetails = "US06 private proof marker."
+            }, reporter);
+            Assert.Equal(HttpStatusCode.Created, createStatus);
+            return createJson.GetProperty("data").GetProperty("foundItemId").GetInt32();
+        }
+
+        var expectedId = await CreateItem("US06 shared match", electronics, library, inRange);
+        var wrongCategoryId = await CreateItem("US06 shared wrong category", books, library, inRange);
+        var wrongLocationId = await CreateItem("US06 shared wrong location", electronics, cafeteria, inRange);
+        var wrongDateId = await CreateItem("US06 shared old date", electronics, library, outOfRange);
+        var pendingId = await CreateItem("US06 shared still pending", electronics, library, inRange);
+
+        foreach (var itemId in new[] { expectedId, wrongCategoryId, wrongLocationId, wrongDateId })
+            await _client.VerifyFoundItemAsync(officer, itemId, $"BIN-US06-{itemId}");
+
+        var query = $"/api/found-items?keyword=US06%20shared&categoryId={electronics}&locationId={library}" +
+                    $"&fromDate={inRange.AddDays(-2):yyyy-MM-dd}&toDate={inRange.AddDays(2):yyyy-MM-dd}";
+        var (searchStatus, searchJson) = await _client.GetJsonAsync(query, user);
+        Assert.Equal(HttpStatusCode.OK, searchStatus);
+        var results = searchJson.GetProperty("data").GetProperty("items").EnumerateArray().ToArray();
+        Assert.Collection(results, item =>
+        {
+            Assert.Equal(expectedId, item.GetProperty("foundItemId").GetInt32());
+            Assert.Equal("Available", item.GetProperty("status").GetString());
+        });
+        Assert.DoesNotContain(results, item => item.GetProperty("foundItemId").GetInt32() == pendingId);
+    }
+
+    [Fact]
+    public async Task US06_AC2_PublicSearchAndDetailNeverExposePrivateIdentifyingDetails()
+    {
+        var admin = await _client.LoginAdminAsync();
+        var officer = await _client.LoginOfficerAsync();
+        var reporter = await _client.LoginChaltuAsync();
+        var user = await _client.LoginAbebeAsync();
+        var categoryId = await _client.GetCategoryIdAsync(admin);
+        var locationId = await _client.GetLocationIdAsync(admin);
+        var (foundId, _) = await _client.CreateFoundItemAsync(
+            reporter, categoryId, locationId, "US06 private detail check", "UNIQUE-PRIVATE-PROOF-7319");
+        await _client.VerifyFoundItemAsync(officer, foundId, "BIN-US06-PRIVATE");
+
+        var (searchStatus, searchJson) = await _client.GetJsonAsync("/api/found-items?keyword=US06%20private%20detail%20check", user);
+        Assert.Equal(HttpStatusCode.OK, searchStatus);
+        Assert.Contains(searchJson.GetProperty("data").GetProperty("items").EnumerateArray(),
+            item => item.GetProperty("foundItemId").GetInt32() == foundId);
+        Assert.DoesNotContain("UNIQUE-PRIVATE-PROOF-7319", searchJson.GetRawText());
+        Assert.DoesNotContain("privateDetails", searchJson.GetRawText());
+
+        var (detailStatus, detailJson) = await _client.GetJsonAsync($"/api/found-items/{foundId}", user);
+        Assert.Equal(HttpStatusCode.OK, detailStatus);
+        Assert.DoesNotContain("UNIQUE-PRIVATE-PROOF-7319", detailJson.GetRawText());
+        Assert.DoesNotContain("privateDetails", detailJson.GetRawText());
+    }
+
+    [Fact]
+    public async Task US06_AC3_NoMatchesReturnAnEmptyPageForTheFrontendEmptyState()
+    {
+        var user = await _client.LoginAbebeAsync();
+        var uniqueKeyword = $"US06-no-match-{Guid.NewGuid():N}";
+        var (status, json) = await _client.GetJsonAsync($"/api/found-items?keyword={uniqueKeyword}", user);
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal(0, json.GetProperty("data").GetProperty("totalCount").GetInt32());
+        Assert.Empty(json.GetProperty("data").GetProperty("items").EnumerateArray());
+    }
+
+    [Fact]
     public async Task ReportManagement_IsCampusUserOnly_WhileSearchIsAvailableToOfficer()
     {
         var campusUser = await _client.LoginAbebeAsync();

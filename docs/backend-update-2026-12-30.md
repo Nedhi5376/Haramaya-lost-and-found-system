@@ -2,9 +2,9 @@
 
 **For:** Frontend developers integrating the live API.
 
-**Verification:** `dotnet test LostAndFound.sln` → **49 passed, 0 failed**. This includes HTTP integration tests and direct service-level tests.
+**Verification:** `dotnet test LostAndFound.sln` → **58 passed, 0 failed**. This includes HTTP integration tests and direct service-level tests.
 
-**Story test cases:** [`US-01 and US-02 acceptance test cases`](./us-01-us-02-acceptance-tests.md).
+**Story test cases:** [`US-01 and US-02`](./us-01-us-02-acceptance-tests.md), [`US-03 to US-05`](./us-03-us-05-acceptance-tests.md), and [`US-06 and US-07`](./us-06-us-07-acceptance-tests.md).
 **Source of truth:** [`api-contract.md`](./api-contract.md); use `/swagger` in Development to inspect the live request and response schemas.
 
 > The older [2026-12-28 update](./backend-update-2026-12-28.md) is historical. This page has the current integration status.
