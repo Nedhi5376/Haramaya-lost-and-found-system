@@ -69,7 +69,7 @@ public class AdminAndReportsTests : IClassFixture<ApiFactory>
     }
 
     [Fact]
-    public async Task ReferenceData_CrudAndDuplicateAndInUseRules()
+    public async Task US13_AC2_AC3_DuplicateNamesAndInUseDeletionAreRejected()
     {
         var admin = await _client.LoginAdminAsync();
         var suffix = Guid.NewGuid().ToString("N")[..8];
@@ -80,9 +80,10 @@ public class AdminAndReportsTests : IClassFixture<ApiFactory>
         Assert.Equal(HttpStatusCode.Created, catCreateStatus);
         var catId = catCreateJson.GetProperty("data").GetProperty("categoryId").GetInt32();
 
-        var (catDupStatus, _) = await _client.PostJsonAsync(
+        var (catDupStatus, catDupJson) = await _client.PostJsonAsync(
             "/api/admin/categories", new { name = catName.ToLowerInvariant() }, admin);
         Assert.Equal(HttpStatusCode.Conflict, catDupStatus);
+        Assert.Equal("Name already exists.", catDupJson.GetProperty("message").GetString());
 
         var (catUpdateStatus, catUpdateJson) = await _client.PutJsonAsync(
             $"/api/admin/categories/{catId}", new { name = catName + " Updated", isActive = false }, admin);
@@ -104,6 +105,10 @@ public class AdminAndReportsTests : IClassFixture<ApiFactory>
             "/api/admin/locations", new { name = locName }, admin);
         Assert.Equal(HttpStatusCode.Created, locCreateStatus);
         var locId = locCreateJson.GetProperty("data").GetProperty("locationId").GetInt32();
+        var (locDupStatus, locDupJson) = await _client.PostJsonAsync(
+            "/api/admin/locations", new { name = locName.ToUpperInvariant() }, admin);
+        Assert.Equal(HttpStatusCode.Conflict, locDupStatus);
+        Assert.Equal("Name already exists.", locDupJson.GetProperty("message").GetString());
 
         var (locUpdateStatus, _) = await _client.PutJsonAsync(
             $"/api/admin/locations/{locId}", new { name = locName + " Updated" }, admin);
@@ -113,8 +118,10 @@ public class AdminAndReportsTests : IClassFixture<ApiFactory>
         Assert.Equal(HttpStatusCode.OK, locDeleteStatus);
 
         var adminLocationId = await _client.GetLocationIdAsync(admin, "Main Library");
-        var (locInUseStatus, _) = await _client.DeleteJsonAsync($"/api/admin/locations/{adminLocationId}", admin);
+        var (locInUseStatus, locInUseJson) = await _client.DeleteJsonAsync($"/api/admin/locations/{adminLocationId}", admin);
         Assert.Equal(HttpStatusCode.Conflict, locInUseStatus);
+        Assert.Equal("Location is in use and cannot be deleted. Deactivate it instead.",
+            locInUseJson.GetProperty("message").GetString());
 
         var campus = await _client.LoginAbebeAsync();
         var (forbiddenStatus, _) = await _client.GetJsonAsync("/api/admin/categories", campus);
@@ -122,7 +129,26 @@ public class AdminAndReportsTests : IClassFixture<ApiFactory>
     }
 
     [Fact]
-    public async Task Reports_SummaryShapeAgingAndAccessRules()
+    public async Task SuccessfulAdminMutation_IsRecordedInAuditLog()
+    {
+        var admin = await _client.LoginAdminAsync();
+        var name = $"Audited Category {Guid.NewGuid():N}";
+
+        var (createStatus, _) = await _client.PostJsonAsync(
+            "/api/admin/categories", new { name }, admin);
+        Assert.Equal(HttpStatusCode.Created, createStatus);
+
+        var (auditStatus, auditJson) = await _client.GetJsonAsync(
+            "/api/audit?action=Create&entityType=Category&page=1&pageSize=20", admin);
+        Assert.Equal(HttpStatusCode.OK, auditStatus);
+        Assert.Contains(auditJson.GetProperty("data").GetProperty("items").EnumerateArray(), item =>
+            item.GetProperty("action").GetString() == "Create" &&
+            item.GetProperty("entityType").GetString() == "Category" &&
+            item.GetProperty("userEmail").GetString() == TestHelpers.AdminEmail);
+    }
+
+    [Fact]
+    public async Task US14_AC3_ReportRejectsStartDateAfterEndDate()
     {
         var officer = await _client.LoginOfficerAsync();
         var admin = await _client.LoginAdminAsync();
@@ -164,15 +190,131 @@ public class AdminAndReportsTests : IClassFixture<ApiFactory>
     }
 
     [Fact]
-    public async Task MyActivity_ReturnsThreeTabsAndPrivateDetailsAreHidden()
+    public async Task US14_AC1_DateFilteredReportComputesTotalsRecoveryAndGroupedCounts()
+    {
+        var admin = await _client.LoginAdminAsync();
+        var officer = await _client.LoginOfficerAsync();
+        var owner = await _client.LoginAbebeAsync();
+        var finder = await _client.LoginChaltuAsync();
+        var categoryId = await _client.GetCategoryIdAsync(admin, "Electronics");
+        var locationId = await _client.GetLocationIdAsync(admin, "Main Library");
+        var reportDate = new DateOnly(2001, 2, 3);
+
+        var (lostId, _) = await _client.CreateLostReportAsync(owner, categoryId, locationId,
+            "US14 historical lost item", reportDate.ToString("yyyy-MM-dd"));
+        var (foundStatus, foundJson) = await _client.PostJsonAsync("/api/found-items", new
+        {
+            title = "US14 historical returned item",
+            categoryId,
+            locationId,
+            dateFound = reportDate.ToString("yyyy-MM-dd"),
+            publicDescription = "Item used to check exact report totals.",
+            privateDetails = "Unique ownership mark."
+        }, finder);
+        Assert.Equal(HttpStatusCode.Created, foundStatus);
+        var foundId = foundJson.GetProperty("data").GetProperty("foundItemId").GetInt32();
+        await _client.VerifyFoundItemAsync(officer, foundId, "BIN-US14-RETURNED");
+        var (matchStatus, _) = await _client.PostJsonAsync("/api/officer/matches",
+            new { lostReportId = lostId, foundItemId = foundId }, officer);
+        Assert.Equal(HttpStatusCode.Created, matchStatus);
+        var (claimStatus, claimJson) = await _client.PostJsonAsync("/api/claims", new
+        {
+            foundItemId = foundId,
+            proofDescription = "This serial and ownership mark are mine.",
+            contactPhone = "+251911223344"
+        }, owner);
+        Assert.Equal(HttpStatusCode.Created, claimStatus);
+        var claimId = claimJson.GetProperty("data").GetProperty("claimId").GetInt32();
+        var (approveStatus, _) = await _client.PatchJsonAsync($"/api/officer/claims/{claimId}/approve", null, officer);
+        Assert.Equal(HttpStatusCode.OK, approveStatus);
+        var (handoverStatus, _) = await _client.PostJsonAsync("/api/officer/handovers", new
+        {
+            claimId,
+            idDocumentType = "Campus ID",
+            idDocumentNumber = "HU/2001/0042"
+        }, officer);
+        Assert.Equal(HttpStatusCode.Created, handoverStatus);
+
+        var (reportStatus, reportJson) = await _client.GetJsonAsync(
+            $"/api/reports/summary?startDate={reportDate:yyyy-MM-dd}&endDate={reportDate:yyyy-MM-dd}", admin);
+        Assert.Equal(HttpStatusCode.OK, reportStatus);
+        var data = reportJson.GetProperty("data");
+        Assert.Equal(1, data.GetProperty("totalLostReports").GetInt32());
+        Assert.Equal(1, data.GetProperty("totalVerifiedFoundItems").GetInt32());
+        Assert.Equal(1, data.GetProperty("totalReturnedItems").GetInt32());
+        Assert.Equal(100, data.GetProperty("recoveryRatePercent").GetDouble());
+        var (officerReportStatus, officerReportJson) = await _client.GetJsonAsync(
+            $"/api/reports/summary?startDate={reportDate:yyyy-MM-dd}&endDate={reportDate:yyyy-MM-dd}", officer);
+        Assert.Equal(HttpStatusCode.OK, officerReportStatus);
+        Assert.Equal(1, officerReportJson.GetProperty("data").GetProperty("totalReturnedItems").GetInt32());
+        var categoryRow = Assert.Single(data.GetProperty("byCategory").EnumerateArray());
+        Assert.Equal("Electronics", categoryRow.GetProperty("categoryName").GetString());
+        Assert.Equal(1, categoryRow.GetProperty("lostCount").GetInt32());
+        Assert.Equal(1, categoryRow.GetProperty("foundCount").GetInt32());
+        Assert.Equal(1, categoryRow.GetProperty("returnedCount").GetInt32());
+        var locationRow = Assert.Single(data.GetProperty("byLocation").EnumerateArray());
+        Assert.Equal("Main Library", locationRow.GetProperty("locationName").GetString());
+        Assert.Equal(1, locationRow.GetProperty("lostCount").GetInt32());
+        Assert.Equal(1, locationRow.GetProperty("foundCount").GetInt32());
+        Assert.Equal(1, locationRow.GetProperty("returnedCount").GetInt32());
+    }
+
+    [Fact]
+    public async Task US14_AC2_AgingListShowsExactDaysAndStorageBinForAvailableItem()
+    {
+        var admin = await _client.LoginAdminAsync();
+        var officer = await _client.LoginOfficerAsync();
+        var finder = await _client.LoginChaltuAsync();
+        var categoryId = await _client.GetCategoryIdAsync(admin);
+        var locationId = await _client.GetLocationIdAsync(admin);
+        var dateFound = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-45);
+        var (status, json) = await _client.PostJsonAsync("/api/found-items", new
+        {
+            title = "US14 exact aging check",
+            categoryId,
+            locationId,
+            dateFound = dateFound.ToString("yyyy-MM-dd"),
+            publicDescription = "Available unclaimed item with exact age.",
+            privateDetails = "Private marker for aging check."
+        }, finder);
+        Assert.Equal(HttpStatusCode.Created, status);
+        var foundId = json.GetProperty("data").GetProperty("foundItemId").GetInt32();
+        await _client.VerifyFoundItemAsync(officer, foundId, "BIN-US14-45DAYS");
+
+        var (reportStatus, reportJson) = await _client.GetJsonAsync("/api/reports/summary", admin);
+        Assert.Equal(HttpStatusCode.OK, reportStatus);
+        var agingItem = Assert.Single(reportJson.GetProperty("data").GetProperty("agingUnclaimedItems")
+            .EnumerateArray().Where(item => item.GetProperty("foundItemId").GetInt32() == foundId));
+        Assert.Equal("BIN-US14-45DAYS", agingItem.GetProperty("storageBinCode").GetString());
+        Assert.Equal(dateFound.ToString("yyyy-MM-dd"), agingItem.GetProperty("dateFound").GetString());
+        Assert.Equal(DateOnly.FromDateTime(DateTime.UtcNow).DayNumber - dateFound.DayNumber,
+            agingItem.GetProperty("daysSinceFound").GetInt32());
+    }
+
+    [Fact]
+    public async Task US12_AC1_MyActivityReturnsThreeCollectionsWithCurrentStatuses()
     {
         var abebe = await _client.LoginAbebeAsync();
+        var chaltu = await _client.LoginChaltuAsync();
+        var officer = await _client.LoginOfficerAsync();
         var admin = await _client.LoginAdminAsync();
         var categoryId = await _client.GetCategoryIdAsync(admin);
         var locationId = await _client.GetLocationIdAsync(admin);
 
         var (foundId, _) = await _client.CreateFoundItemAsync(abebe, categoryId, locationId,
             "My Activity Found Item", "Secret detail that must stay private.");
+        var (lostId, _) = await _client.CreateLostReportAsync(abebe, categoryId, locationId, "My Activity Lost Item");
+        var (claimableFoundId, _) = await _client.CreateFoundItemAsync(chaltu, categoryId, locationId,
+            "My Activity Claim Item", "Claim item's private details.");
+        await _client.VerifyFoundItemAsync(officer, claimableFoundId, "BIN-MY-ACTIVITY");
+        var (claimStatus, claimJson) = await _client.PostJsonAsync("/api/claims", new
+        {
+            foundItemId = claimableFoundId,
+            proofDescription = "I can identify the label and exact contents.",
+            contactPhone = "+251911223344"
+        }, abebe);
+        Assert.Equal(HttpStatusCode.Created, claimStatus);
+        var claimId = claimJson.GetProperty("data").GetProperty("claimId").GetInt32();
 
         var (status, json) = await _client.GetJsonAsync("/api/my-activity", abebe);
         Assert.Equal(HttpStatusCode.OK, status);
@@ -181,7 +323,12 @@ public class AdminAndReportsTests : IClassFixture<ApiFactory>
         Assert.True(data.TryGetProperty("foundReports", out _));
         Assert.True(data.TryGetProperty("claims", out _));
         Assert.Contains(data.GetProperty("foundReports").EnumerateArray(), f =>
-            f.GetProperty("foundItemId").GetInt32() == foundId);
+            f.GetProperty("foundItemId").GetInt32() == foundId &&
+            f.GetProperty("status").GetString() == "Pending Verification");
+        Assert.Contains(data.GetProperty("lostReports").EnumerateArray(), report =>
+            report.GetProperty("lostReportId").GetInt32() == lostId && report.GetProperty("status").GetString() == "Open");
+        Assert.Contains(data.GetProperty("claims").EnumerateArray(), claim =>
+            claim.GetProperty("claimId").GetInt32() == claimId && claim.GetProperty("status").GetString() == "Pending");
         Assert.DoesNotContain("privateDetails", json.GetRawText());
     }
 }

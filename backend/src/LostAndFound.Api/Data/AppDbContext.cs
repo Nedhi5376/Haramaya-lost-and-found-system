@@ -1,4 +1,4 @@
-// EF Core DbContext: 9 DbSets, 16 FKs (ON DELETE NO ACTION), CHECKs, filtered unique indexes
+// EF Core DbContext: 11 tables, 18 FKs (ON DELETE NO ACTION), workflow CHECKs, filtered unique indexes
 using LostAndFound.Api.Models;
 using Microsoft.EntityFrameworkCore;
 
@@ -17,6 +17,8 @@ public class AppDbContext : DbContext
     public DbSet<Match> Matches => Set<Match>();
     public DbSet<Claim> Claims => Set<Claim>();
     public DbSet<Handover> Handovers => Set<Handover>();
+    public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
+    public DbSet<Notification> Notifications => Set<Notification>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -262,6 +264,50 @@ public class AppDbContext : DbContext
             e.HasOne(h => h.HandedByUser)
              .WithMany(u => u.HandoversRecorded)
              .HasForeignKey(h => h.HandedByUserId)
+             .OnDelete(DeleteBehavior.NoAction);
+        });
+
+        // 10. AuditEvents
+        modelBuilder.Entity<AuditEvent>(e =>
+        {
+            e.ToTable("AuditEvents");
+            e.HasKey(a => a.AuditEventId);
+            e.Property(a => a.Action).HasMaxLength(100).IsRequired();
+            e.Property(a => a.EntityType).HasMaxLength(50).IsRequired();
+            e.Property(a => a.OldValues).HasMaxLength(2000);
+            e.Property(a => a.NewValues).HasMaxLength(2000);
+            e.Property(a => a.IpAddress).HasMaxLength(45);
+            e.Property(a => a.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+            e.HasIndex(a => a.CreatedAt);
+            e.HasIndex(a => a.UserId);
+            e.HasIndex(a => new { a.EntityType, a.EntityId });
+
+            e.HasOne(a => a.User)
+             .WithMany()
+             .HasForeignKey(a => a.UserId)
+             .OnDelete(DeleteBehavior.NoAction);
+        });
+
+        // 11. Notifications
+        modelBuilder.Entity<Notification>(e =>
+        {
+            e.ToTable("Notifications");
+            e.HasKey(n => n.NotificationId);
+            e.Property(n => n.Title).HasMaxLength(200).IsRequired();
+            e.Property(n => n.Message).HasMaxLength(1000).IsRequired();
+            e.Property(n => n.Type).HasMaxLength(50).IsRequired();
+            e.Property(n => n.IsRead).HasDefaultValue(false);
+            e.Property(n => n.RelatedEntityType).HasMaxLength(50);
+            e.Property(n => n.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+            e.HasIndex(n => n.UserId);
+            e.HasIndex(n => n.IsRead);
+            e.HasIndex(n => n.CreatedAt);
+
+            e.HasOne(n => n.User)
+             .WithMany()
+             .HasForeignKey(n => n.UserId)
              .OnDelete(DeleteBehavior.NoAction);
         });
     }

@@ -4,7 +4,7 @@
 **Scope:** Backend (`backend/src/LostAndFound.Api`) — modules, operations, business rules, and how each feature works  
 **Related docs:** [`api-contract.md`](./api-contract.md) (request/response contract) · [`demo-data.md`](./demo-data.md) (seeded accounts/data) · [`../backend/README.md`](../backend/README.md) (setup & structure) · `/swagger` (live OpenAPI in Development)
 
-> **Verification status:** Automated integration tests in `backend/tests/LostAndFound.Tests/` (`dotnet test`: **34/34 passed**) cover US-01–US-14 happy paths, role/ownership restrictions, validation, conflicts, error envelopes, reference data, live token revalidation, new detail/inventory/match/claim/handover endpoints, upload signature checks, and pagination edge cases against the real API with an isolated temporary SQLite database per test class. Swagger exposes all **50 operations** with summaries, `**Access:**` role notes, request schemas, and response codes. See [`gap-analysis.md`](./gap-analysis.md) for the module-by-module audit and deferred backlog.
+> **Verification status:** Automated tests in `backend/tests/LostAndFound.Tests/` (`dotnet test`: **49 passed**) include 36 HTTP integration tests and 13 direct service tests. They cover role/ownership restrictions, validation, conflicts, error envelopes, core user workflows, reports, audit and notification behavior, and service logic. Swagger documents the current endpoint access and request/response schemas. See [`gap-analysis.md`](./gap-analysis.md) for the module-by-module audit and deferred backlog.
 
 ---
 
@@ -45,7 +45,7 @@ Service (business rules, ownership checks, state transitions, DB transactions) �
 | `AppException` | `Helpers/AppException.cs` | Typed business error with HTTP status code and optional field errors |
 | `JwtTokenHelper` | `Helpers/JwtTokenHelper.cs` | Issues HS256 JWT with `sub` = userId, `email`, role claim, issuer/audience from config, expiry from `Jwt:ExpiryHours` (24h) |
 | `ReferenceCodeHelper` | `Helpers/ReferenceCodeHelper.cs` | Generates `LR-YYYY-XXXXXX` / `FI-YYYY-XXXXXX` (6 random digits) |
-| `AppDbContext` | `Data/AppDbContext.cs` | 9 tables, 16 FKs (`ON DELETE NO ACTION`), CHECK constraints, filtered unique indexes |
+| `AppDbContext` | `Data/AppDbContext.cs` | 11 runtime tables including audit and notifications; foreign keys use `ON DELETE NO ACTION`, with CHECK constraints and filtered unique indexes |
 | `SeedData` | `Data/SeedData.cs` | Auto-migrates DB; seeds 3 roles and default admin (`admin@haramaya.edu.et` / `ChangeMe@123`) |
 | `DemoDataSeeder` | `Data/DemoDataSeeder.cs` | Development-only idempotent demo users, categories, locations, reports (ids `LR-DEMO-*`, `FI-DEMO-*`) |
 
@@ -146,8 +146,8 @@ User 1──* Match (matched by)    User 1──* Handover (handed by)
 | :--- | :--- | :--- | :--- |
 | `GET /api/lost-reports?status=&page=&pageSize=` | Authenticated, owner-scoped | `200` + `PagedResult<LostReportDetailDto>` newest first | `400` invalid status filter; `401` |
 | `GET /api/lost-reports/{id}` | Authenticated, owner only | `200` + `LostReportDetailDto` (includes `categoryName`, `locationName`, `photoUrl`, `matchId`, matched found item id/reference) | `401`; `403` `"You can only view your own lost reports."`; `404` |
-| `PUT /api/lost-reports/{id}` | Authenticated, owner only | `200` + `UpdatedLostReportResponseDto` (includes `updatedAt`) | `400` missing/zero ids, missing `dateLost`, validation/future date/inactive ref; `403` `"You can only modify your own lost reports."`; `404` report/category/location not found; `409` `"Only Open lost reports can be modified."` |
-| `PATCH /api/lost-reports/{id}/cancel` | Authenticated, owner only | `200` + `{ lostReportId, status: "Cancelled", updatedAt }` | `401`, `403`, `404`, `409` `"Only Open lost reports can be cancelled."` |
+| `PUT /api/lost-reports/{id}` | Authenticated, owner only | `200` + `UpdatedLostReportResponseDto` (includes `updatedAt`) | `400` missing/zero ids, missing `dateLost`, validation/future date/inactive ref; `403` `"You can only modify your own lost reports."`; `404` report/category/location not found; `409` `"Matched or resolved reports cannot be modified."` when status is not Open |
+| `PATCH /api/lost-reports/{id}/cancel` | Authenticated, owner only | `200` + `{ lostReportId, status: "Cancelled", updatedAt }` | `401`, `403`, `404`, `409` `"Matched or resolved reports cannot be modified."` when status is not Open |
 
 **How it works**
 - List/detail project `LostReportDetailDto` including match linkage and photo URL; list filters optional exact status and paginates with `PaginationHelper` (`totalPages` included).
@@ -390,7 +390,7 @@ User 1──* Match (matched by)    User 1──* Handover (handed by)
 
 ---
 
-## 5. Endpoint Quick Reference (50 operations)
+## 5. Endpoint Quick Reference
 
 | US | Method & Route | Role | Module |
 | :--- | :--- | :--- | :--- |
@@ -456,7 +456,7 @@ User 1──* Match (matched by)    User 1──* Handover (handed by)
    - Officer: `officer@haramaya.edu.et` / `Demo@123`
    - Campus Users: `abebe.demo@haramaya.edu.et` / `Demo@123`, `chaltu.demo@haramaya.edu.et` / `Demo@123`
 4. Suggested end-to-end smoke flow: register/login → fetch reference options (`/api/reference/*`) → create lost report (multipart) → create found item → list/detail/edit/cancel lost report → edit/withdraw pending found report → search/detail found items → officer pending queue + inventory/detail → verify/reject → suggestions + confirm match → list/detail matches → submit claim (reserved for matched owner) → list approved claims → approve claim (auto-reject) → reject another claim → handover → list/detail handover receipts → my-activity (post-handover hides pickup fields) → admin users/roles/reference CRUD → summary report → check 401/403 envelopes and live token deactivation/demotion.
-5. **Automated verification:** from `backend/`, run `dotnet test` (34 xUnit integration tests using `WebApplicationFactory<Program>`, isolated temp SQLite per test class). Latest run: **34/34 passed** in ~13s.
+5. **Automated verification:** from `backend/`, run `dotnet test`. Latest run: **49/49 passed** (36 HTTP integration and 13 direct service tests).
 
 ---
 
@@ -466,7 +466,7 @@ These are current implementation facts worth knowing before integration/demo; no
 
 | Area | Observation | Impact / Suggestion |
 | :--- | :--- | :--- |
-| Test coverage | `backend/tests/LostAndFound.Tests/` has 34 xUnit integration tests (all passing) covering US-01–US-14 happy paths, new endpoints, token revalidation, upload signature checks, pagination edge cases, admin create/reset/filter, claim withdrawal, profile/password, and key error branches. No isolated unit tests exist for services yet. | Add unit tests for service edge cases (e.g., concurrency races, upload rollback, audit/notifications once added) as the code evolves. |
+| Test coverage | `backend/tests/LostAndFound.Tests/` has 49 passing tests: 36 HTTP integration tests plus 13 direct service tests. Coverage includes core workflows, role restrictions, audit, notifications, uploads, and validation. | Expand edge-case coverage for concurrency and upload rollback as stories evolve. |
 | Reference codes | `ReportingService` retries random 6-digit code generation up to 10 times when a code already exists; a race between check and insert can still hit the unique index. | Collision would surface as `500`; consider retrying on `DbUpdateException` or using a DB sequence. |
 | Claims | Self-claims and non-owner claims on matched items are now blocked (`409`); pending claims can be withdrawn. No notification to officers/claimants; no claim editing (only withdraw). | Add notifications later; edit can be withdraw + resubmit for now. |
 | Suggested matches | Restricted to unmatched `Available` found items (`409` otherwise). Still ranks only same-category Open reports using location/date; no title/keyword similarity. | Confirm baseline scoring; optional future enhancement to consider title keywords. |
@@ -474,7 +474,7 @@ These are current implementation facts worth knowing before integration/demo; no
 | Admin safety | Last-active-admin guard runs inside a transaction and blocks deactivating/demoting the only active System Administrator (`409`). An admin can still change their own role/status when another active admin exists. | Acceptable; optionally block self-modification entirely. |
 | Reports performance | `ReportService` loads filtered lost/found rows into memory for aggregation; aging query ignores date range. No CSV/PDF export, monthly trends, or detailed report endpoints. | Acceptable at demo scale; use DB-side `GroupBy`/aggregates as data grows. Add exports/trends as P1 backlog. |
 | Uploads | `/uploads` is still unauthenticated static content; MIME type is now checked against JPEG/PNG magic bytes on lost-report upload, but no image processing/AV/cleanup job; found items have no photo upload. | Protect/sign upload URLs if sensitive; add orphan cleanup and found-item photos if required. |
-| Audit / Notifications | The 9-table baseline has no audit log or notifications table/endpoints; frontend AuditLog and notification bell still need mock or new agreed modules. | Add as separate module/contract change (preserve baseline or formally migrate schema). |
+| Audit / Notifications | Audit and in-app notification tables/endpoints are implemented in the SQLite runtime. Audit snapshots and email/SMS delivery remain open. | Frontend can use live audit and notification endpoints; mock only delivery features not implemented. |
 | Auth tokens | Live DB revalidation makes deactivation/demotion immediate, but tokens are still 24h stateless JWTs with no refresh/rotation, logout blacklist, rate limiting, or lockout. | Add refresh tokens/rate limiting/lockout for production hardening. |
 | Secrets/CORS/headers | `Jwt:Key` is validated fail-fast (≥ 32 bytes) and comes from user-secrets/env; default admin seed password `ChangeMe@123` is hardcoded for local setup. CORS is `AllowAnyOrigin`; no HTTPS/HSTS/security headers; console logging only. | Change admin password before shared deployment; restrict CORS, add security headers, structured logging, health checks. |
 | Errors | `SignIn`/`JwtBearer` and `UseStatusCodePages` emit `ApiResponse` envelopes for auth failures and routing errors (`404`/`405`/`415`). HTTP `413`/`431` produced before middleware runs may still be framework-generated. | Frontend should treat non-2xx JSON as `ApiResponse` when present, otherwise generic HTTP error. |
