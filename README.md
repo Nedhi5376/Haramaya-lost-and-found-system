@@ -52,12 +52,14 @@ The **Lost and Found Item Management System** enables the Haramaya University co
 
 ## 👥 Team Structure & Ownership
 
-| Member | Role | Assigned Ownership | Branch |
-| :--- | :--- | :--- | :---: |
-| **Yihune Belay** | Project Coordinator & Backend Core | `backend/` scaffold, SQL Server `AppDbContext`, `/docs/api-contract.md`, Auth (`US-01`, `US-02`), Claim Review (`US-10`), Handover (`US-11`), Dashboard (`US-12`), Reports (`US-14`), BE PR reviews | `backend` |
-| **Burka Mahammed** | Backend Developer | SQL Server migration & seed verification, Lost/Found Reports (`US-03`–`US-05`), Search (`US-06`), Verification (`US-07`), Matching (`US-08`), Submit Claim (`US-09`), Admin Users & Ref Data (`US-13`) | `backend` |
-| **Nedhi Jemal** | Frontend Core | `frontend/` scaffold, routing, `AuthContext`, API client + mock toggle, Auth/Search/Officer/Admin/Reports pages (`US-01`, `US-02`, `US-06`–`US-08`, `US-10`, `US-11`, `US-13`, `US-14`), FE PR reviews | `frontend` |
-| **Nejash Anwar** | Frontend Developer | Reusable UI components (`StatusBadge`, `Modal`, `EmptyState`, tables/inputs), Lost/Found forms (`US-03`–`US-05`), Claim modal (`US-09`), My Activity 3-tab Dashboard (`US-12`), mobile responsiveness | `frontend` |
+| Module | Stories | Backend Owner | Frontend Owner |
+| :--- | :--- | :--- | :--- |
+| M1: Auth & Accounts | US-01, US-02 | Yihune Belay | Nedhi Jemal |
+| M2: Item Reporting | US-03, US-04, US-05 | Yihune (US-03, US-04) · Burka (US-05) | Nejash Anwar |
+| M3: Search & Verification | US-06, US-07, US-08 | Burka Mahammed | Nejash Anwar |
+| M4: Claims & Handover | US-09, US-10, US-11 | Burka Mahammed | Nejash (US-09, US-11) · Nedhi (US-10) |
+| M5: Dashboard & Reports | US-12, US-14 | Yihune (US-12) · Burka (US-14) | Nedhi Jemal |
+| M6: Admin | US-13 | Yihune (users) · Burka (categories, locations) | Nedhi Jemal |
 
 ---
 
@@ -73,3 +75,4 @@ haramaya-lost-and-found-system/
 ├── backend/                   # ASP.NET Core Web API + SQLite (local dev; SQL Server conceptual baseline)
 ├── frontend/                  # Web SPA + Mock API layer
 └── README.md
+```
