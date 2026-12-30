@@ -26,7 +26,7 @@ The backend tests can verify API responses, stored password hashing, and authori
 
 ## Frontend acceptance checks
 
-The current workspace does not include the website source, so these UI outcomes are not covered by the backend test run:
+The backend test suite covers API behavior, persistence, and authorization only; the following UI outcomes should be verified in `frontend/` (tracked under Issue #26):
 
 - After registration succeeds, navigate to the Login page.
 - On registration validation errors, show each API `errors` entry beside the matching input.

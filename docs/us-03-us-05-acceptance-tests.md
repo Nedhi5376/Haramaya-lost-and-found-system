@@ -3,7 +3,7 @@
 These cases map lost and found reporting and lost report changes to backend tests. Run from `backend/`:
 
 ```sh
-dotnet test LostAndFound.sln --filter "FullyQualifiedName~ReportingTests|FullyQualifiedName~OfficerWorkflowTests"
+dotnet test LostAndFound.sln --filter "FullyQualifiedName~ReportingTests|FullyQualifiedName~OfficerWorkflowTests|FullyQualifiedName~AcceptanceGapTests"
 ```
 
 ## US-03: Report Lost Item

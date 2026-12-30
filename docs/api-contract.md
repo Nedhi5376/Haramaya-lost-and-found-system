@@ -317,8 +317,8 @@
 * **Validation & Errors:** `400` model validation for missing `dateLost` / zero `categoryId`/`locationId`, missing title/description, title > 100 chars, description > 1000 chars · `400` future `dateLost`, inactive category/location · `401` unauthenticated · `403` not report owner · `404` report/category/location not found · `409` `"Matched or resolved reports cannot be modified."` when the report is not Open
 
 #### 1a. Replace or Remove Lost Report Photo
-* `PUT /api/lost-reports/{id}/photo` — authenticated report owner; report must be `Open`. Request is `multipart/form-data` with required `photo` (`image/jpeg` or `image/png`, maximum 2 MB); validates file signature and replaces any existing photo. Returns `200` with the updated report response and its new `photoUrl`.
-* `DELETE /api/lost-reports/{id}/photo` — authenticated report owner; report must be `Open`. Clears photo metadata and removes the managed upload file; returns `200` with updated report response and `photoUrl: null`.
+* `PUT /api/lost-reports/{id}/photo` — `Campus User` only, report owner only; report must be `Open`. Request is `multipart/form-data` with required `photo` (`image/jpeg` or `image/png`, maximum 2 MB); validates file signature and replaces any existing photo. Returns `200` with the updated report response and its new `photoUrl`.
+* `DELETE /api/lost-reports/{id}/photo` — `Campus User` only, report owner only; report must be `Open`. Clears photo metadata and removes the managed upload file; returns `200` with updated report response and `photoUrl: null`.
 * Both endpoints return `400` for invalid/oversized images, `401` unauthenticated, `403` for another user's report, `404` if missing, or `409` unless the report is `Open`.
 
 #### 2. Cancel Lost Report
@@ -543,7 +543,7 @@ Form options and search filters for Campus Users, Officers, and Administrators. 
 * **Method & Endpoint:** `GET /api/officer/claims/approved?readyOnly=false`
 * **Access:** `Lost & Found Officer`
 * **Query Parameters:** `readyOnly` (bool, optional, default `false`). `true` returns only approved claims with no handover recorded yet; `false` returns all approved claims including those already handed over.
-* **Response (`200 OK`):** `data` is an array of `ApprovedClaimDto` ordered most recently reviewed first, each with: `claimId`, `foundItemId`, `foundItemReferenceCode`, `foundItemTitle`, `categoryName`, `locationName`, `storageBinCode`, `claimantUserId`, `claimantName`, `claimantEmail`, `contactPhone`, `proofDescription`, `status` (`"Approved"`), `reviewedByUserId`, `reviewedAt`, `isHandedOver`, `handoverId`, `handedOverAt`.
+* **Response (`200 OK`):** `data` is an array of `ApprovedClaimDto` ordered oldest reviewed first (`reviewedAt ?? submittedAt` ascending, tie-broken by `claimId`), each with: `claimId`, `foundItemId`, `foundItemReferenceCode`, `foundItemTitle`, `categoryName`, `locationName`, `storageBinCode`, `claimantUserId`, `claimantName`, `claimantEmail`, `contactPhone`, `proofDescription`, `status` (`"Approved"`), `reviewedByUserId`, `reviewedAt`, `isHandedOver`, `handoverId`, `handedOverAt`.
 * **Rules:** After handover, `status` remains `"Approved"` (no status migration), but `isHandedOver = true`, `handoverId`/`handedOverAt` are populated, and the claim is excluded when `readyOnly=true`.
 * **Errors:** `401` · `403` not an officer.
 
@@ -840,7 +840,7 @@ Notifications are in-app only; email/SMS delivery is not implemented.
 
 ### Additional Implemented and Deferred Features
 * **Audit log** is available at administrator-only `GET /api/audit`; successful write actions on admin users/reference data, reports, claims, officer verification/matching/handover are recorded. The current audit rows record action, entity type/id when available, user, IP, and time; old/new value snapshots are not captured.
-* **Notifications** are available at authenticated `GET /api/notifications`, `GET /api/notifications/unread-count`, and `PATCH /api/notifications/{notificationId}/read` and `PATCH /api/notifications/read-all`. Notifications are created for claimant submit/approve/reject and handover events; there is no officer inbox notification or email/SMS delivery.
+* **Notifications** are available at authenticated `GET /api/notifications`, `GET /api/notifications/unread-count`, and `PATCH /api/notifications/{notificationId}/read` and `PATCH /api/notifications/read-all`. Notifications are created for claimant submit/approve/reject and handover events (note: the handover notification currently uses type `"HandoverReady"` with title `"Item ready for collection"` even though it fires after handover is recorded); there is no officer inbox notification or email/SMS delivery.
 * **Unmatch/revert**, **found-item photos**, **officer editing private details/received metadata**, **pending-claim edit (withdraw is implemented)**, **CSV/PDF report export**, **monthly trend/report breakdowns**, and **claim/handover admin exports** remain open (see [`gap-analysis.md`](./gap-analysis.md)).
 * **Upload privacy:** `/uploads/*` is still served as public static files (frontend URLs work unchanged), but it is not authenticated. Treat upload URLs as capability URLs; authenticated download or expiry is a future hardening item.
 * Production rate limits apply to authentication (30/min), report/claim submissions (10/min), and admin writes (20/min) per client IP; account lockout, refresh-token rotation, and CI remain deferred. Configure `Cors:AllowedOrigins` and `Https:Enabled` for deployment. Responses include `X-Correlation-Id` and security headers. Health endpoints are `GET /health`, `/health/live`, and `/health/ready`; they return the standard `ApiResponse` envelope with an HTTP 503 when a selected check is unhealthy.
