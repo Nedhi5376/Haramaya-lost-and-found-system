@@ -3,7 +3,7 @@
 These cases map match, claim, handover, dashboard, administration, and reporting behavior to backend tests. Run from `backend/`:
 
 ```sh
-dotnet test LostAndFound.sln --filter "FullyQualifiedName~OfficerWorkflowTests|FullyQualifiedName~AdminAndReportsTests|FullyQualifiedName~P0FixesTests"
+dotnet test LostAndFound.sln --filter "FullyQualifiedName~OfficerWorkflowTests|FullyQualifiedName~AdminAndReportsTests|FullyQualifiedName~P0FixesTests|FullyQualifiedName~AcceptanceGapTests"
 ```
 
 ## US-08: Match Lost and Found Items
@@ -18,7 +18,7 @@ dotnet test LostAndFound.sln --filter "FullyQualifiedName~OfficerWorkflowTests|F
 
 | Case | Given | When | Then | Automated test |
 | --- | --- | --- | --- | --- |
-| US09-AC1 | An item is Available and a Campus User provides proof of at least 15 characters and a valid phone. | They submit a claim. | API returns `201`; claim status is `Pending` and proof/contact details are available to the Officer review queue. | `FullFlow_VerifyMatchClaimApproveHandover_ResolvesLostReport` |
+| US09-AC1 | An item is Available and a Campus User provides proof of at least 15 characters and a valid phone. | They submit a claim. | API returns `201`; claim status is `Pending` and proof/contact details are available to the Officer review queue. Short proof (`< 15` chars) or blank/invalid phone returns `400`. | `FullFlow_VerifyMatchClaimApproveHandover_ResolvesLostReport`; `US09_SubmitClaimRejectsShortProofAndMissingPhone`; `MatchedItemClaim_IsReservedForLostReportOwner_AndPhoneIsValidated` |
 | US09-AC2 | The user already has a Pending claim for the same item. | They submit another claim. | API returns `409` and `You already have an active claim for this item.` | `FullFlow_VerifyMatchClaimApproveHandover_ResolvesLostReport` |
 | US09-AC3 | A found item is Pending Verification and is not Available. | A Campus User submits a claim. | API returns `409` and explains claims are only accepted for Available items. | `US09_AC3_CannotClaimFoundItemBeforeItIsAvailable` |
 
@@ -42,7 +42,7 @@ dotnet test LostAndFound.sln --filter "FullyQualifiedName~OfficerWorkflowTests|F
 
 | Case | Given | When | Then | Automated test |
 | --- | --- | --- | --- | --- |
-| US12-AC1 | A Campus User has a lost report, found report, and claim. | They open My Activity. | Separate lost, found, and claim collections include each record and its current status. | `US12_AC1_MyActivityReturnsThreeCollectionsWithCurrentStatuses` |
+| US12-AC1 | A Campus User has a lost report, found report, and claim. | They open My Activity. | Separate lost, found, and claim collections include each record and its current status (including `rejectionNote` on rejected found reports). | `US12_AC1_MyActivityReturnsThreeCollectionsWithCurrentStatuses`; `US12_MyActivityIncludesRejectionNoteForRejectedFoundReport` |
 | US12-AC2 | The user's claim is Approved and not handed over. | They view My Activity. | Pickup instructions identify the Lost & Found Office, storage bin, and Campus ID requirement. | `FullFlow_VerifyMatchClaimApproveHandover_ResolvesLostReport` |
 | US12-AC3 | The user's claim was rejected because another claimant was approved. | They view My Activity. | The claim shows the rejection reason `Approved for another verified claimant.` | `US10_AC2_ApprovingOnePendingClaimClaimsItemAndRejectsOtherPendingClaims` |
 
@@ -58,7 +58,7 @@ dotnet test LostAndFound.sln --filter "FullyQualifiedName~OfficerWorkflowTests|F
 
 | Case | Given | When | Then | Automated test |
 | --- | --- | --- | --- | --- |
-| US14-AC1 | A known date range contains one returned item and its linked lost report. | An Officer or Administrator requests the summary. | Totals, 100% recovery rate, and category/location counts match the records. | `US14_AC1_DateFilteredReportComputesTotalsRecoveryAndGroupedCounts` |
+| US14-AC1 | A known date range contains one returned item and its linked lost report (or only pending items). | An Officer or Administrator requests the summary. | Totals, 100% recovery rate (or `0` when no verified items exist), pending count, and category/location counts match the records. | `US14_AC1_DateFilteredReportComputesTotalsRecoveryAndGroupedCounts`; `US14_ZeroVerifiedItemsReturnsZeroRecoveryRateAndCountsPendingSeparately` |
 | US14-AC2 | An Available item was found 45 days ago and remains unclaimed. | User views the aging list. | Row includes its storage bin, found date, and exact days since found. | `US14_AC2_AgingListShowsExactDaysAndStorageBinForAvailableItem` |
 | US14-AC3 | Start date is after end date. | User requests a report. | API returns `400` and `Start date must be on or before end date.` | `US14_AC3_ReportRejectsStartDateAfterEndDate` |
 

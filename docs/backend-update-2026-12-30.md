@@ -2,7 +2,7 @@
 
 **For:** Frontend developers integrating the live API.
 
-**Verification:** `dotnet test LostAndFound.sln` → **63 passed, 0 failed**. This includes HTTP integration tests and direct service-level tests.
+**Verification:** `dotnet test LostAndFound.sln` → **71 passed, 0 failed**. This includes HTTP integration tests and direct service-level tests.
 
 **Story test cases:** [`US-01 and US-02`](./us-01-us-02-acceptance-tests.md), [`US-03 to US-05`](./us-03-us-05-acceptance-tests.md), [`US-06 and US-07`](./us-06-us-07-acceptance-tests.md), and [`US-08 to US-14`](./us-08-us-14-acceptance-tests.md).
 **Source of truth:** [`api-contract.md`](./api-contract.md); use `/swagger` in Development to inspect the live request and response schemas.
@@ -85,4 +85,4 @@ dotnet build LostAndFound.sln
 dotnet test LostAndFound.sln
 ```
 
-Current result on `main` (`6e9e273`): `dotnet test LostAndFound.sln` completed with **63 passed, 0 failed, 0 skipped**.
+Current result on `be/reconcile-contract-acceptance-tests`: `dotnet build LostAndFound.sln` succeeded with **0 warnings, 0 errors** and `dotnet test LostAndFound.sln` completed with **71 passed, 0 failed, 0 skipped** (including 8 new HTTP integration tests in `AcceptanceGapTests.cs`).
