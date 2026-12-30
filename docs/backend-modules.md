@@ -4,7 +4,7 @@
 **Scope:** Backend (`backend/src/LostAndFound.Api`) — modules, operations, business rules, and how each feature works  
 **Related docs:** [`api-contract.md`](./api-contract.md) (request/response contract) · [`demo-data.md`](./demo-data.md) (seeded accounts/data) · [`../backend/README.md`](../backend/README.md) (setup & structure) · `/swagger` (live OpenAPI in Development)
 
-> **Verification status:** Automated tests in `backend/tests/LostAndFound.Tests/` (`dotnet test`: **49 passed**) include 36 HTTP integration tests and 13 direct service tests. They cover role/ownership restrictions, validation, conflicts, error envelopes, core user workflows, reports, audit and notification behavior, and service logic. Swagger documents the current endpoint access and request/response schemas. See [`gap-analysis.md`](./gap-analysis.md) for the module-by-module audit and deferred backlog.
+> **Verification status:** `dotnet test LostAndFound.sln` passed **63 tests** on the current `main` code: 50 HTTP integration tests and 13 direct service tests. Coverage includes role/ownership restrictions, validation, conflicts, error envelopes, core user workflows, reports, audit, and notifications. Swagger lists the generated `/api` operations with access notes and declared response codes; health routes are documented separately in [`api-contract.md`](./api-contract.md). See [`gap-analysis.md`](./gap-analysis.md) for the module-by-module audit and deferred backlog.
 
 ---
 
@@ -450,13 +450,13 @@ User 1──* Match (matched by)    User 1──* Handover (handed by)
 ## 6. How to Check Operations (Backend & Frontend)
 
 1. From `backend/src/LostAndFound.Api/`, ensure `Jwt:Key` is set via `dotnet user-secrets`, then run `ASPNETCORE_ENVIRONMENT=Development dotnet run`.
-2. Open `/swagger` — every operation shows summary, request schema/example fields, and all response codes; use `POST /api/auth/login` + **Authorize**.
+2. Open `/swagger` — generated `/api` operations show summaries, request schemas, access notes, and declared response codes. Health routes are documented separately in [`api-contract.md`](./api-contract.md); generic framework status responses are not listed on every operation. Use `POST /api/auth/login` + **Authorize**.
 3. Demo accounts (see [`demo-data.md`](./demo-data.md)):
    - Admin: `admin@haramaya.edu.et` / `ChangeMe@123`
    - Officer: `officer@haramaya.edu.et` / `Demo@123`
    - Campus Users: `abebe.demo@haramaya.edu.et` / `Demo@123`, `chaltu.demo@haramaya.edu.et` / `Demo@123`
 4. Suggested end-to-end smoke flow: register/login → fetch reference options (`/api/reference/*`) → create lost report (multipart) → create found item → list/detail/edit/cancel lost report → edit/withdraw pending found report → search/detail found items → officer pending queue + inventory/detail → verify/reject → suggestions + confirm match → list/detail matches → submit claim (reserved for matched owner) → list approved claims → approve claim (auto-reject) → reject another claim → handover → list/detail handover receipts → my-activity (post-handover hides pickup fields) → admin users/roles/reference CRUD → summary report → check 401/403 envelopes and live token deactivation/demotion.
-5. **Automated verification:** from `backend/`, run `dotnet test`. Latest run: **49/49 passed** (36 HTTP integration and 13 direct service tests).
+5. **Automated verification:** from `backend/`, run `dotnet test LostAndFound.sln`. Latest run on `main`: **63/63 passed** (50 HTTP integration and 13 direct service tests).
 
 ---
 
@@ -466,16 +466,16 @@ These are current implementation facts worth knowing before integration/demo; no
 
 | Area | Observation | Impact / Suggestion |
 | :--- | :--- | :--- |
-| Test coverage | `backend/tests/LostAndFound.Tests/` has 49 passing tests: 36 HTTP integration tests plus 13 direct service tests. Coverage includes core workflows, role restrictions, audit, notifications, uploads, and validation. | Expand edge-case coverage for concurrency and upload rollback as stories evolve. |
+| Test coverage | `backend/tests/LostAndFound.Tests/` has 63 passing tests: 50 HTTP integration tests plus 13 direct service tests. Coverage includes core workflows, role restrictions, audit, notifications, uploads, and validation. | Expand edge-case coverage for concurrency and upload rollback as stories evolve. |
 | Reference codes | `ReportingService` retries random 6-digit code generation up to 10 times when a code already exists; a race between check and insert can still hit the unique index. | Collision would surface as `500`; consider retrying on `DbUpdateException` or using a DB sequence. |
-| Claims | Self-claims and non-owner claims on matched items are now blocked (`409`); pending claims can be withdrawn. No notification to officers/claimants; no claim editing (only withdraw). | Add notifications later; edit can be withdraw + resubmit for now. |
+| Claims | Self-claims and non-owner claims on matched items are blocked (`409`); pending claims can be withdrawn. Claimants receive in-app notifications on submit, approve/reject, and handover; officers do not receive a submission notification. No claim editing (withdraw + resubmit instead). | Officer alerts, email/SMS delivery, and further notification events remain open. |
 | Suggested matches | Restricted to unmatched `Available` found items (`409` otherwise). Still ranks only same-category Open reports using location/date; no title/keyword similarity. | Confirm baseline scoring; optional future enhancement to consider title keywords. |
 | Match lifecycle | Match records list/detail exist; unmatch/revert is not implemented (matched report cannot be edited/cancelled). | Treat match confirmation as final; add explicit unmatch flow only after contract agreement. |
 | Admin safety | Last-active-admin guard runs inside a transaction and blocks deactivating/demoting the only active System Administrator (`409`). An admin can still change their own role/status when another active admin exists. | Acceptable; optionally block self-modification entirely. |
 | Reports performance | `ReportService` loads filtered lost/found rows into memory for aggregation; aging query ignores date range. No CSV/PDF export, monthly trends, or detailed report endpoints. | Acceptable at demo scale; use DB-side `GroupBy`/aggregates as data grows. Add exports/trends as P1 backlog. |
 | Uploads | `/uploads` is still unauthenticated static content; MIME type is now checked against JPEG/PNG magic bytes on lost-report upload, but no image processing/AV/cleanup job; found items have no photo upload. | Protect/sign upload URLs if sensitive; add orphan cleanup and found-item photos if required. |
 | Audit / Notifications | Audit and in-app notification tables/endpoints are implemented in the SQLite runtime. Audit snapshots and email/SMS delivery remain open. | Frontend can use live audit and notification endpoints; mock only delivery features not implemented. |
-| Auth tokens | Live DB revalidation makes deactivation/demotion immediate, but tokens are still 24h stateless JWTs with no refresh/rotation, logout blacklist, rate limiting, or lockout. | Add refresh tokens/rate limiting/lockout for production hardening. |
-| Secrets/CORS/headers | `Jwt:Key` is validated fail-fast (≥ 32 bytes) and comes from user-secrets/env; default admin seed password `ChangeMe@123` is hardcoded for local setup. CORS is `AllowAnyOrigin`; no HTTPS/HSTS/security headers; console logging only. | Change admin password before shared deployment; restrict CORS, add security headers, structured logging, health checks. |
+| Auth tokens | Live DB revalidation makes deactivation/demotion immediate, but tokens are still 24h stateless JWTs with no refresh/rotation or logout blacklist. Production per-IP rate limits are implemented; persistent account lockout is not. | Add refresh-token rotation and account lockout for production hardening. |
+| Secrets/CORS/headers | `Jwt:Key` is validated fail-fast (≥ 32 bytes) and comes from user-secrets/env; default admin seed password `ChangeMe@123` is for local setup. `Cors:AllowedOrigins` is configurable and empty by default; `Https:Enabled` controls HTTPS redirection/HSTS; security response headers and JSON console logging are implemented. | Set the frontend origin and HTTPS configuration for deployment; change the seeded admin password before shared use. |
 | Errors | `SignIn`/`JwtBearer` and `UseStatusCodePages` emit `ApiResponse` envelopes for auth failures and routing errors (`404`/`405`/`415`). HTTP `413`/`431` produced before middleware runs may still be framework-generated. | Frontend should treat non-2xx JSON as `ApiResponse` when present, otherwise generic HTTP error. |
 | Docs drift to watch | Root `README.md` still lists SQL Server while backend uses SQLite for local development. | Keep backend docs (`backend/README.md`, `api-contract.md`, this file) authoritative for API work; align root README when deployment target is decided. |

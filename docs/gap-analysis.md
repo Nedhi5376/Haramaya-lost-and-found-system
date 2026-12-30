@@ -2,8 +2,9 @@
 
 **Project:** Haramaya University — Lost & Found Item Management System (Group 20)  
 **Scope:** `backend/src/LostAndFound.Api` compared against `docs/api-contract.md`, `backend/README.md`, `docs/backend-modules.md`, and the frontend branch (`origin/frontend`).  
-**Date:** 2026-12-28  
-**Status:** Backend hardening and audit/notification work is build/test verified: all 49 tests pass (36 HTTP integration tests and 13 direct service tests). The original 9-table baseline has been extended by two tables.
+**Date:** 2026-12-30
+
+**Status:** Backend hardening and audit/notification work is build/test verified: all 63 tests pass (50 HTTP integration tests and 13 direct service tests). The original 9-table baseline has been extended by `AuditEvents` and `Notifications`.
 
 > **Summary:** The original 9-table baseline now has `AuditEvents` and `Notifications` tables through an EF migration. Audit writes cover selected successful mutations; notifications cover claim and officer workflow events. Remaining work includes audit old/new snapshots, email/SMS, exports, unmatch, found photos, and other backlog items listed below.
 
@@ -47,7 +48,7 @@
 **Fixed:** live user/role revalidation, profile GET/PATCH, change password, password max 72, phone validation, duplicate race 409, JWT fail-fast, normal 401/403 envelopes.
 **Remaining / Deferred:**
 - No forgot/reset password flow for users (admin reset exists), email verification, refresh-token rotation, logout/blacklist.
-- No login/registration rate limiting or account lockout/brute-force protection.
+- Production per-IP rate limits protect login and registration (30 requests/minute); persistent account lockout/brute-force counters are not implemented.
 - No forced password change for default seeded admin password `ChangeMe@123` or admin-created temporary passwords.
 - No university-domain (`@haramaya.edu.et`) restriction confirmed; currently any valid email allowed.
 - Token remains stateless JWT (24h); live DB check mitigates revocation but every request hits DB.
@@ -72,7 +73,7 @@
 **Remaining / Deferred:**
 - No restore/reopen cancelled/resolved report; no delete endpoint.
 - No optimistic concurrency token (`RowVersion`); concurrent officer match vs owner edit relies on SQLite write serialization.
-- No photo replace/remove on edit.
+- Lost-report photo replace/remove is available through the dedicated owner-only photo endpoints; uploaded files remain public static content and no orphan-cleanup job exists.
 
 ### 2.5 Found Item Search & Reporter Pending Management — US-06
 **Fixed:** public detail; sort options; keyword length cap; `totalPages`; safe pagination; pending reporter edit/withdraw; reference options available via `/api/reference/*`.
@@ -89,7 +90,7 @@
 - `GET /api/officer/found-items/pending` remains unpaginated (legacy queue endpoint; new inventory endpoint is paginated).
 - No revert/reopen after verify/reject; no rejection notification to reporter.
 - Verify accepts any bin string; no bins master list or uniqueness.
-- No event/audit history of who verified/rejected beyond latest checker fields.
+- Verify/reject writes are present in the audit log; safe old/new snapshots and richer verification history are not recorded.
 - No found-item photo/evidence upload.
 
 ### 2.7 Matching — US-08
@@ -104,7 +105,7 @@
 **Fixed:** self-claim blocked; matched-item reservation enforced; phone format validation; positive id validation; pending claim withdrawal; SQLite UNIQUE-only conflict mapping.
 **Remaining / Deferred:**
 - No claim edit (withdraw + resubmit covers correction) or claim detail endpoint beyond `my-activity`.
-- No notifications to officers/claimants; no claim submission rate limiting.
+- Claimants receive in-app notifications on submission, approval, rejection, and handover. Officers do not receive an in-app notification when a claim is submitted; email/SMS delivery is not implemented. Production claim submissions are rate limited per IP.
 - Claim stays `Approved` after handover (derived `isHandedOver` fields documented for frontend).
 
 ### 2.9 Claim Review — US-10
@@ -112,7 +113,7 @@
 **Remaining / Deferred:**
 - Pending/approved claim lists unpaginated.
 - No "request more evidence" flow; no reviewer notes beyond rejection reason.
-- No notifications on decision; no audit log of officer decisions beyond latest reviewer fields.
+- Claimants receive in-app approval/rejection notifications, and approve/reject writes are audited. Audit old/new snapshots are not captured.
 - No expiry/release of a `Claimed` item if claimant never collects.
 - No optimistic concurrency token; unique approved-claim index + transaction guard concurrency.
 
@@ -121,7 +122,7 @@
 **Remaining / Deferred:**
 - Raw `IdDocumentNumber` still stored plaintext in SQLite (PII); mask in API only. Consider encryption/retention policy.
 - No void/correct handover endpoint; no PDF/print endpoint (frontend can print receipt data).
-- No claimant notification/receipt delivery (email/SMS).
+- A claimant in-app notification is created when handover is recorded; email/SMS and PDF receipt delivery are not implemented.
 - Matched-item reservation now prevents handing over to the wrong lost report owner.
 
 ### 2.11 Personal Activity Dashboard — US-12
@@ -129,18 +130,17 @@
 **Remaining / Deferred:**
 - Still unpaginated/unfiltered (loads entire user history in one response).
 - No profile section here (profile endpoints exist separately).
-- No notifications list endpoint (bell remains mock/planned).
+- Caller-scoped notification list, unread count, and mark-read endpoints are implemented; delivery is in-app only.
 
 ### 2.12 Admin Reference Data & Options — US-13
 **Fixed:** read-only active reference endpoints for all roles; update allows name and/or `isActive`; duplicate race `409`; Swagger docs updated.
 **Remaining / Deferred:**
-- Admin lists unpaginated/no search/sort; no usage counts or audit history; no guard against deactivating all categories/locations (not necessarily required).
-- No `createdBy` tracking on reference rows.
+- Admin lists unpaginated/no search/sort; category/location create, update, and delete mutations are audited, but reference rows have no usage counts or `createdBy` fields.
 
 ### 2.13 Admin Users — US-13
 **Fixed:** create user with role, roles list, list filters, reset password, empty PATCH validation, last-admin guard transactional, live token invalidation.
 **Remaining / Deferred:**
-- No delete user endpoint (deactivate covers), no single-user GET; no audit log; no forced password change on next login; list unpaginated.
+- No delete user endpoint (deactivation covers), no single-user GET, or forced password change on next login; list is unpaginated. User create/update/reset-password writes are audited, without old/new snapshots.
 - Admin-created temporary password returned nowhere (admin communicates out-of-band); no email invite.
 - Self-modification allowed when another active admin exists (acceptable; consider blocking).
 
@@ -152,7 +152,7 @@
 - Timezone basis and extreme date ranges not hardened.
 
 ### 2.15 Cross-Cutting / Platform
-**Fixed:** consistent pagination helper on main lists; SQLite UNIQUE detection for new create/update paths; Swagger XML docs + access role notes; startup JWT validation; live token checks; magic-byte uploads; tests expanded to 34.
+**Fixed:** consistent pagination helper on main lists; SQLite UNIQUE detection for new create/update paths; Swagger XML docs + access role notes; startup JWT validation; live token checks; magic-byte uploads; 63 automated tests (50 HTTP integration + 13 direct service tests).
 
 **Remaining / Deferred:**
 
@@ -168,7 +168,7 @@
 | **Report features** | No exports/trends/detailed reports | P1 product feature |
 | **Unmatch / lifecycle reversals** | No unmatch, reject reopen, report restore | Confirm with SRS before contract change |
 | **Concurrency** | SQLite serializes writes; no explicit optimistic concurrency tokens on report/claim edits | Monitor; add tokens if moving to SQL Server |
-| **CI/testing** | 49 tests verify current backend (36 HTTP integration + 13 direct service tests); no CI workflow | CI intentionally left unimplemented; expand edge-case coverage as new stories are reviewed |
+| **CI/testing** | 63 tests verify current backend (50 HTTP integration + 13 direct service tests); no CI workflow | CI intentionally left unimplemented; expand edge-case coverage as new stories are reviewed |
 | **Frontend alignment** | Frontend still on mock API for many screens; status/field mismatches (e.g., mock `LF-`/`FF-` vs `LR-`/`FI-`, `Completed` vs `isHandedOver`) | Use `docs/api-contract.md` §6 Frontend Integration Notes; approve changes with Nedhi before merging |
 
 ---
@@ -182,14 +182,14 @@
 4. **Officer intake metadata edit** (private details, received date/time/place) and **revert/reopen rejected** flow.
 5. **Match unmatch/rematch** with audit trail and notification to lost-report owner.
 6. **Report expansion/export**: CSV/PDF, monthly trends, status/claim/officer breakdowns, DB-side aggregation.
-7. **Approve/reject claim notifications** and optional "request more evidence" flow.
+7. **Officer notification for incoming claims**, richer notification delivery/templates, and optional "request more evidence" flow.
 8. **Pagination/filtering** on `my-activity`, pending claim/queue lists, admin lists if data grows.
 
 ### P2 — Hardening / Operations
-9. Rate limiting, account lockout, refresh tokens/revocation, logout; restrict CORS; HTTPS/HSTS/security headers; security headers middleware.
+9. Persistent account lockout, refresh tokens/revocation, and logout; configure the CORS allowlist and HTTPS/HSTS for deployment.
 10. Password force-change for seeded/administrator-set passwords; optional email verification/forgot-password.
 11. Encrypt/protect stored handover ID numbers; retention/cleanup policy.
-12. Health checks, structured logging/correlation IDs, metrics; CI workflow intentionally deferred; unit tests for service edge cases.
+12. Metrics and CI workflow remain deferred; expand service edge-case tests as the stories evolve. Health checks, JSON console logging, and correlation IDs are implemented.
 13. Timezone policy (UTC vs Addis Ababa) for date-only validations/reports; keyword search behavior for non-ASCII languages.
 14. SQL Server deployment path/migration decision; align root README baseline.
 
@@ -198,8 +198,8 @@
 ## 4. Verification Snapshot
 
 - `dotnet build` (backend solution): **0 warnings, 0 errors**.
-- `dotnet test`: **49 passed, 0 failed** (36 HTTP integration + 13 direct service tests).
-- Swagger `/swagger/v1/swagger.json`: current endpoints expose request/response schemas and `**Access:**` descriptions.
+- `dotnet test`: **63 passed, 0 failed, 0 skipped** (50 HTTP integration + 13 direct service tests) on `main` commit `6e9e273`.
+- Swagger `/swagger/v1/swagger.json`: 57 generated `/api` operations expose schemas and `**Access:**` descriptions. Health routes are documented separately in `api-contract.md` and are not currently in the generated OpenAPI document.
 - Verified runtime behaviors (see `P0FixesTests`, `OfficerWorkflowTests`, `AuthTests`, `ReportingTests`, `AdminAndReportsTests`):
   - Reference endpoints require auth and exclude inactive rows.
   - Missing dates/zero ids return `400` validation envelope.

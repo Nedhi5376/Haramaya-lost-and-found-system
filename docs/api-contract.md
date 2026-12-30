@@ -20,7 +20,7 @@
 
 * **Base URL:** `/api`
 * **Auth Header (protected routes):** `Authorization: Bearer <jwt_token>`
-* **Content Type:** `application/json` *(exception: `POST /api/lost-reports` uses `multipart/form-data` for optional photo upload)*
+* **Content Type:** `application/json` *(exceptions: `POST /api/lost-reports` and `PUT /api/lost-reports/{id}/photo` use `multipart/form-data` for photo upload)*
 * **JSON Casing:** `camelCase` for all request and response keys
 * **Date-Only Fields:** `"YYYY-MM-DD"` (e.g., `dateLost`, `dateFound`, `startDate`, `endDate`)
 * **Timestamp Fields:** ISO 8601 UTC string (e.g., `"2026-12-22T14:30:00Z"`)
@@ -31,10 +31,10 @@
   * `Claims.status`: `"Pending"` | `"Approved"` | `"Rejected"`
 * **Privacy Rule (`NFR-03`):** `privateDetails` is never returned in any endpoint accessible to `Campus User`.
 * **Live Account Revalidation:** Every authenticated request re-checks the JWT's user against the database. Deactivation/deletion immediately returns `401` for existing tokens, and role changes immediately apply the user's current role (`403` on routes their new role cannot access) without waiting for token expiry.
-* **Pagination Convention (`PagedResult<T>`):** `GET /api/found-items`, `GET /api/lost-reports`, `GET /api/officer/found-items`, `GET /api/officer/matches`, and `GET /api/officer/handovers` return `data = { items, totalCount, page, pageSize, totalPages }`. Query defaults: `page=1`, `pageSize=12`; `page` below `1` is clamped to `1`; `pageSize` below `1` or above `100` is clamped into `1`–`100`. Very large `page` values safely return an empty `items` array.
+* **Pagination Convention (`PagedResult<T>`):** `GET /api/found-items`, `GET /api/lost-reports`, `GET /api/officer/found-items`, `GET /api/officer/matches`, `GET /api/officer/handovers`, `GET /api/notifications`, and `GET /api/audit` return `data = { items, totalCount, page, pageSize, totalPages }`. Defaults are `page=1`; `pageSize=12` for standard lists and notifications, and `pageSize=20` for audit. The standard list endpoints clamp `page` below `1` to `1` and `pageSize` into `1`–`100`; for notifications and audit, frontend clients should send `page >= 1` and `pageSize` from `1` to `100` because supplied values are currently passed through.
 * **Masked / Private Data:** `passwordHash` is never returned; `privateDetails` is only returned to `Lost & Found Officer` endpoints; handover responses expose `idDocumentNumberMasked` (never the raw ID number).
 
-> **Implementation note:** Local development runs on **SQLite** (`haramaya_lost_found.db`) with 11 runtime tables. Deliverable 2 describes the original nine-relation logical schema; SQL Server deployment migrations are not implemented. The live **Swagger UI** at `/swagger` mirrors this contract for every endpoint, including request bodies, roles, and all success/error status codes.
+> **Implementation note:** Local development runs on **SQLite** (`haramaya_lost_found.db`) with 11 runtime tables. Deliverable 2 describes the original nine-relation logical schema; SQL Server deployment migrations are not implemented. The live **Swagger UI** at `/swagger` documents the generated `/api` operations with schemas, access notes, and controller-declared response codes. The `/health`, `/health/live`, and `/health/ready` routes are documented below but are not currently included in the generated OpenAPI document; global framework responses are described here separately.
 
 ### Route Prefixes by Access Level
 * `/api/auth/*` — Public registration & login; authenticated `me` and password management
@@ -43,6 +43,8 @@
 * `/api/found-items/*` — `POST` and `PUT`/`DELETE` pending owner operations require `Campus User`; `GET` search/detail accepts any authenticated role and returns only `Available` items
 * `/api/claims/*` — `Campus User` only (submit/withdraw ownership claim)
 * `/api/my-activity` — Authenticated (any role; returns only the caller's records)
+* `/api/notifications/*` — Authenticated (any role; caller's notifications only)
+* `/api/audit` — `System Administrator` only
 * `/api/officer/*` — `Lost & Found Officer` only
 * `/api/admin/*` — `System Administrator` only
 * `/api/reports/*` — `Lost & Found Officer` or `System Administrator`
@@ -707,6 +709,18 @@ Form options and search filters for Campus Users, Officers, and Administrators. 
 ```
 * **Rules:** Only the authenticated caller's records are returned. `storageBinCode` and `pickupInstructions` are populated only for `Approved` claims **that have not yet been handed over**; once a handover exists, both become `null`, `isHandedOver` is `true`, and `handoverId`/`handedOverAt` are populated (the claim `status` remains `"Approved"`). `rejectionReason` is populated only for `Rejected` claims. `rejectionNote` is populated only for `Rejected` found reports. `matchNotice` varies by lost-report status: `"A potential match has been recorded by the Lost & Found Office. Please wait for officer verification or contact the office."` when `Matched`, `"This item has been returned. Your lost report is resolved."` when `Resolved`, and `null` when unmatched or `Cancelled`; `privateDetails` is never returned.
 
+#### Notifications
+All routes require authentication and operate only on the caller's notifications.
+
+| Method & Endpoint | Request | Success & Errors |
+| :--- | :--- | :--- |
+| `GET /api/notifications?isRead=&page=1&pageSize=12` | Optional `isRead` boolean; pagination defaults shown | `200` `PagedResult<NotificationDto>`; `401` unauthenticated |
+| `GET /api/notifications/unread-count` | None | `200` integer count in `data`; `401` unauthenticated |
+| `PATCH /api/notifications/{notificationId}/read` | None | `200` with `data: null`; `401` unauthenticated; `404` notification not found for caller |
+| `PATCH /api/notifications/read-all` | None | `200` with `data: null`; `401` unauthenticated |
+
+Notifications are in-app only; email/SMS delivery is not implemented.
+
 ---
 
 ### US-13: Manage Users and Reference Data
@@ -729,6 +743,13 @@ Form options and search filters for Campus Users, Officers, and Administrators. 
 | `DELETE /api/admin/locations/{id}` | *(none)* | `200` Deleted (if unused) · `404` not found · `409` `"Location is in use and cannot be deleted. Deactivate it instead."` |
 
 * **Common errors:** `401` unauthenticated · `403` not a System Administrator on every route above.
+
+#### Audit events
+* **Method & Endpoint:** `GET /api/audit?action=&entityType=&userId=&from=&to=&page=1&pageSize=20`
+* **Access:** `System Administrator` only
+* **Response (`200 OK`):** paginated `AuditEventDto` rows with `auditEventId`, `userId`, `userEmail`, `action`, `entityType`, `entityId`, `oldValues`, `newValues`, `ipAddress`, and `createdAt`.
+* **Filters:** `action` matches a substring; `entityType` matches exactly; `userId` matches the actor; `from` and `to` are inclusive ISO 8601 timestamps. `page` defaults to `1`; `pageSize` defaults to `20`.
+* **Errors:** `401` unauthenticated · `403` not a System Administrator. Old/new value snapshots are not currently captured and may be null.
 
 ---
 
@@ -784,7 +805,7 @@ Form options and search filters for Campus Users, Officers, and Administrators. 
 
 ### Swagger Quick Check (Backend + Frontend)
 1. Run the API in Development: `ASPNETCORE_ENVIRONMENT=Development dotnet run` from `backend/src/LostAndFound.Api/` (make sure `Jwt:Key` is set in user-secrets).
-2. Open `/swagger` — every endpoint shows its summary, allowed roles, request schema, and all response codes with the `ApiResponse` envelope.
+2. Open `/swagger` — generated `/api` operations show summaries, request schemas, access notes, and controller-declared response codes. Health routes are documented above but do not currently appear in generated OpenAPI; framework-wide status responses are documented separately in this contract.
 3. Call `POST /api/auth/login` with a demo account from [`docs/demo-data.md`](./demo-data.md), copy `data.token`, click **Authorize**, paste the token, then call protected endpoints.
 
 ---
@@ -797,6 +818,8 @@ Form options and search filters for Campus Users, Officers, and Administrators. 
 | Frontend need | Live endpoint | Notes |
 | :--- | :--- | :--- |
 | Report form + search filter dropdowns | `GET /api/reference/categories`, `GET /api/reference/locations` | Any authenticated role; active options only, `{ categoryId/locationId, name }`. Replaces hardcoded `CATEGORIES`/`LOCATIONS`. |
+| Admin audit screen | `GET /api/audit?action=&entityType=&userId=&from=&to=&page=&pageSize=` | Administrator only; paginated audit events. Old/new value snapshots may be null. |
+| Notification inbox / bell | `GET /api/notifications?isRead=&page=&pageSize=`, `GET /api/notifications/unread-count`, `PATCH /api/notifications/{notificationId}/read`, `PATCH /api/notifications/read-all` | Authenticated; returns and updates only the caller's in-app notifications. |
 | Own profile / account screen | `GET /api/auth/me`, `PATCH /api/auth/me`, `POST /api/auth/change-password` | `PATCH` sends only fields being changed. |
 | My Reports lists + detail/edit screen | `GET /api/lost-reports?status=&page=&pageSize=`, `GET /api/lost-reports/{id}`, `GET /api/found-items/{id}` | Lost list/detail are owner-only and include `categoryName`, `locationName`, `photoUrl`, `matchId`, matched found item info. Public found detail returns `Available` items only, never `privateDetails`. |
 | Pending found report correction | `PUT /api/found-items/{id}`, `DELETE /api/found-items/{id}` | Reporter-only while status is `Pending Verification`. |
@@ -815,9 +838,9 @@ Form options and search filters for Campus Users, Officers, and Administrators. 
 * **Auth behavior:** after an admin deactivates a user or changes a role, the user's existing token immediately returns `401` (deactivated) or sees the new role's permissions (`403` where no longer allowed). Frontend should handle these by clearing the stored token and redirecting to login (on `401`) or refreshing the profile (`GET /api/auth/me`).
 * **Validation:** dates/ids must be sent explicitly on create/update (`dateLost`, `dateFound`, `categoryId`, `locationId`, etc.); password max 72 chars; phone format is validated; photo upload bytes must be real JPEG/PNG.
 
-### Still Deferred / Not Yet Implemented (Coordination Required)
+### Additional Implemented and Deferred Features
 * **Audit log** is available at administrator-only `GET /api/audit`; successful write actions on admin users/reference data, reports, claims, officer verification/matching/handover are recorded. The current audit rows record action, entity type/id when available, user, IP, and time; old/new value snapshots are not captured.
-* **Notifications** are available at authenticated `GET /api/notifications`, `GET /api/notifications/unread-count`, and `PATCH /api/notifications/{id}/read` or `/read-all`. Notifications are created on claim and officer workflow events; email/SMS delivery is not implemented.
+* **Notifications** are available at authenticated `GET /api/notifications`, `GET /api/notifications/unread-count`, and `PATCH /api/notifications/{notificationId}/read` and `PATCH /api/notifications/read-all`. Notifications are created for claimant submit/approve/reject and handover events; there is no officer inbox notification or email/SMS delivery.
 * **Unmatch/revert**, **found-item photos**, **officer editing private details/received metadata**, **pending-claim edit (withdraw is implemented)**, **CSV/PDF report export**, **monthly trend/report breakdowns**, and **claim/handover admin exports** remain open (see [`gap-analysis.md`](./gap-analysis.md)).
 * **Upload privacy:** `/uploads/*` is still served as public static files (frontend URLs work unchanged), but it is not authenticated. Treat upload URLs as capability URLs; authenticated download or expiry is a future hardening item.
 * Production rate limits apply to authentication (30/min), report/claim submissions (10/min), and admin writes (20/min) per client IP; account lockout, refresh-token rotation, and CI remain deferred. Configure `Cors:AllowedOrigins` and `Https:Enabled` for deployment. Responses include `X-Correlation-Id` and security headers. Health endpoints are `GET /health`, `/health/live`, and `/health/ready`; they return the standard `ApiResponse` envelope with an HTTP 503 when a selected check is unhealthy.
