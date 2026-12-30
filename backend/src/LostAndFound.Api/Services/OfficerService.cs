@@ -51,8 +51,13 @@ public class OfficerService : IOfficerService
     };
 
     private readonly AppDbContext _db;
+    private readonly INotificationService _notifications;
 
-    public OfficerService(AppDbContext db) => _db = db;
+    public OfficerService(AppDbContext db, INotificationService notifications)
+    {
+        _db = db;
+        _notifications = notifications;
+    }
 
     public async Task<List<PendingFoundItemDto>> GetPendingFoundItemsAsync()
     {
@@ -524,6 +529,25 @@ public class OfficerService : IOfficerService
             await _db.SaveChangesAsync();
             await transaction.CommitAsync();
 
+            await _notifications.CreateAsync(
+                claim.ClaimantUserId,
+                "Claim approved",
+                $"Your claim for found item {claim.FoundItemId} has been approved. Contact the Lost & Found office to arrange pickup.",
+                "ClaimApproved",
+                "Claim",
+                claim.ClaimId);
+
+            foreach (var other in otherPendingClaims)
+            {
+                await _notifications.CreateAsync(
+                    other.ClaimantUserId,
+                    "Claim rejected",
+                    $"Your claim for found item {other.FoundItemId} was rejected because another claimant was approved.",
+                    "ClaimRejected",
+                    "Claim",
+                    other.ClaimId);
+            }
+
             return new ApproveClaimResponseDto
             {
                 ClaimId = claim.ClaimId,
@@ -571,6 +595,14 @@ public class OfficerService : IOfficerService
         claim.ReviewedAt = now;
 
         await _db.SaveChangesAsync();
+
+        await _notifications.CreateAsync(
+            claim.ClaimantUserId,
+            "Claim rejected",
+            $"Your claim for found item {claim.FoundItemId} has been rejected: {reason}.",
+            "ClaimRejected",
+            "Claim",
+            claim.ClaimId);
 
         return new RejectClaimResponseDto
         {
@@ -645,6 +677,14 @@ public class OfficerService : IOfficerService
 
             await _db.SaveChangesAsync();
             await transaction.CommitAsync();
+
+            await _notifications.CreateAsync(
+                claim.ClaimantUserId,
+                "Item ready for collection",
+                $"Your approved item {claim.FoundItem.ReferenceCode} ({claim.FoundItem.Title}) is ready for collection. Please bring your ID to the Lost & Found office.",
+                "HandoverReady",
+                "Handover",
+                handover.HandoverId);
 
             return await GetHandoverByIdAsync(handover.HandoverId);
         }

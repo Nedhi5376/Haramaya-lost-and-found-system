@@ -1,8 +1,10 @@
 using LostAndFound.Api.DTOs.Admin;
 using LostAndFound.Api.DTOs.Common;
+using LostAndFound.Api.Middleware;
 using LostAndFound.Api.Services.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace LostAndFound.Api.Controllers;
 
@@ -56,6 +58,8 @@ public class AdminUsersController : ControllerBase
     /// </summary>
     /// <remarks>Use this for staff accounts (officer/administrator) instead of public registration. Role ids come from GET /api/admin/roles.</remarks>
     [HttpPost]
+    [EnableRateLimiting("admin")]
+    [AuditActionFilter("Create", "User")]
     [ProducesResponseType(typeof(ApiResponse<AdminUserDto>), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status401Unauthorized)]
@@ -73,6 +77,8 @@ public class AdminUsersController : ControllerBase
     /// </summary>
     /// <remarks>Both fields are optional; omit a field to leave it unchanged. Existing tokens are re-validated against the live account and role on the next request.</remarks>
     [HttpPatch("{id:int}")]
+    [EnableRateLimiting("admin")]
+    [AuditActionFilter("Update", "User")]
     [ProducesResponseType(typeof(ApiResponse<AdminUserDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status401Unauthorized)]
@@ -90,6 +96,8 @@ public class AdminUsersController : ControllerBase
     /// </summary>
     /// <remarks>Administrator-only recovery flow; the user should change it again after signing in.</remarks>
     [HttpPost("{id:int}/reset-password")]
+    [EnableRateLimiting("admin")]
+    [AuditActionFilter("ResetPassword", "User")]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status401Unauthorized)]

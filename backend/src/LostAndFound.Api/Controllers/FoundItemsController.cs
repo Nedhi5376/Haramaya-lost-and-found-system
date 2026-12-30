@@ -55,6 +55,7 @@ public class FoundItemsController : ControllerBase
     /// </summary>
     /// <remarks>Only the reporter may edit, and only while the item is awaiting officer verification.</remarks>
     [HttpPut("{id:int}")]
+    [Authorize(Roles = "Campus User")]
     [ProducesResponseType(typeof(ApiResponse<FoundItemResponseDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status401Unauthorized)]
@@ -73,6 +74,7 @@ public class FoundItemsController : ControllerBase
     /// </summary>
     /// <remarks>Deletes the pending report. Verified/rejected/claimed/returned items cannot be withdrawn.</remarks>
     [HttpDelete("{id:int}")]
+    [Authorize(Roles = "Campus User")]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status403Forbidden)]

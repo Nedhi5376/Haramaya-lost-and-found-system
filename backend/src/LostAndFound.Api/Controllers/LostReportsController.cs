@@ -1,9 +1,13 @@
+using System.ComponentModel.DataAnnotations;
 using LostAndFound.Api.DTOs.Common;
 using LostAndFound.Api.DTOs.LostReports;
 using LostAndFound.Api.Helpers;
+using LostAndFound.Api.Middleware;
 using LostAndFound.Api.Services.Interfaces;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace LostAndFound.Api.Controllers;
 
@@ -13,7 +17,7 @@ namespace LostAndFound.Api.Controllers;
 /// </summary>
 [ApiController]
 [Route("api/lost-reports")]
-[Authorize]
+[Authorize(Roles = "Campus User")]
 public class LostReportsController : ControllerBase
 {
     private readonly ILostReportService _lostReportService;
@@ -61,6 +65,7 @@ public class LostReportsController : ControllerBase
     /// </summary>
     /// <remarks>Only the report owner may edit, and only while status is "Open".</remarks>
     [HttpPut("{id:int}")]
+    [AuditActionFilter("Update", "LostReport")]
     [ProducesResponseType(typeof(ApiResponse<UpdatedLostReportResponseDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status401Unauthorized)]
@@ -73,11 +78,51 @@ public class LostReportsController : ControllerBase
         return Ok(ApiResponse<UpdatedLostReportResponseDto>.Ok(updated, "Lost report updated successfully."));
     }
 
+    /// <summary>Replace the photo attached to an Open lost report owned by the caller.</summary>
+    /// <remarks>Accepts a real JPEG or PNG image up to 2 MB as multipart form data.</remarks>
+    [HttpPut("{id:int}/photo")]
+    [AuditActionFilter("ReplacePhoto", "LostReport")]
+    [EnableRateLimiting("submissions")]
+    [Consumes("multipart/form-data")]
+    [ProducesResponseType(typeof(ApiResponse<UpdatedLostReportResponseDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> ReplacePhoto(int id, [FromForm] ReplacePhotoRequest request)
+    {
+        var updated = await _lostReportService.ReplacePhotoAsync(id, User.GetUserId(), request.Photo);
+        return Ok(ApiResponse<UpdatedLostReportResponseDto>.Ok(updated, "Lost report photo replaced."));
+    }
+
+    /// <summary>Request model for replacing a lost report photo.</summary>
+    public class ReplacePhotoRequest
+    {
+        [Required]
+        public IFormFile Photo { get; set; } = null!;
+    }
+
+    /// <summary>Remove the photo attached to an Open lost report owned by the caller.</summary>
+    [HttpDelete("{id:int}/photo")]
+    [AuditActionFilter("RemovePhoto", "LostReport")]
+    [ProducesResponseType(typeof(ApiResponse<UpdatedLostReportResponseDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> RemovePhoto(int id)
+    {
+        var updated = await _lostReportService.RemovePhotoAsync(id, User.GetUserId());
+        return Ok(ApiResponse<UpdatedLostReportResponseDto>.Ok(updated, "Lost report photo removed."));
+    }
+
     /// <summary>
     /// US-05: Cancel an Open lost report owned by the caller.
     /// </summary>
     /// <remarks>Only Open reports can be cancelled; Cancelled/Matched/Resolved reports return 409.</remarks>
     [HttpPatch("{id:int}/cancel")]
+    [AuditActionFilter("Cancel", "LostReport")]
     [ProducesResponseType(typeof(ApiResponse<CancelLostReportResponseDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status403Forbidden)]

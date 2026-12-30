@@ -10,6 +10,85 @@ public class OfficerWorkflowTests : IClassFixture<ApiFactory>
     public OfficerWorkflowTests(ApiFactory factory) => _client = factory.CreateClient();
 
     [Fact]
+    public async Task US07_AC1_VerificationRecordsOfficerAndTimeThenPublishesItem()
+    {
+        var admin = await _client.LoginAdminAsync();
+        var officer = await _client.LoginOfficerAsync();
+        var reporter = await _client.LoginChaltuAsync();
+        var campusUser = await _client.LoginAbebeAsync();
+        var categoryId = await _client.GetCategoryIdAsync(admin);
+        var locationId = await _client.GetLocationIdAsync(admin);
+        var (foundId, _) = await _client.CreateFoundItemAsync(reporter, categoryId, locationId, "US07 publish check");
+        var (profileStatus, profileJson) = await _client.GetJsonAsync("/api/auth/me", officer);
+        Assert.Equal(HttpStatusCode.OK, profileStatus);
+        var officerId = profileJson.GetProperty("data").GetProperty("userId").GetInt32();
+
+        var (verifyStatus, verifyJson) = await _client.PatchJsonAsync(
+            $"/api/officer/found-items/{foundId}/verify", new { storageBinCode = "BIN-A3" }, officer);
+        Assert.Equal(HttpStatusCode.OK, verifyStatus);
+        var verified = verifyJson.GetProperty("data");
+        Assert.Equal("Available", verified.GetProperty("status").GetString());
+        Assert.Equal("BIN-A3", verified.GetProperty("storageBinCode").GetString());
+        Assert.Equal(officerId, verified.GetProperty("checkedByUserId").GetInt32());
+        Assert.NotEqual(System.Text.Json.JsonValueKind.Null, verified.GetProperty("checkedAt").ValueKind);
+
+        var (searchStatus, searchJson) = await _client.GetJsonAsync("/api/found-items?keyword=US07%20publish%20check", campusUser);
+        Assert.Equal(HttpStatusCode.OK, searchStatus);
+        Assert.Contains(searchJson.GetProperty("data").GetProperty("items").EnumerateArray(), item =>
+            item.GetProperty("foundItemId").GetInt32() == foundId && item.GetProperty("status").GetString() == "Available");
+    }
+
+    [Fact]
+    public async Task US07_AC2_RejectedFoundItemIsNotInPublicSearchOrDetail()
+    {
+        var admin = await _client.LoginAdminAsync();
+        var officer = await _client.LoginOfficerAsync();
+        var reporter = await _client.LoginChaltuAsync();
+        var campusUser = await _client.LoginAbebeAsync();
+        var categoryId = await _client.GetCategoryIdAsync(admin);
+        var locationId = await _client.GetLocationIdAsync(admin);
+        var (foundId, _) = await _client.CreateFoundItemAsync(reporter, categoryId, locationId, "US07 reject check");
+        var (profileStatus, profileJson) = await _client.GetJsonAsync("/api/auth/me", officer);
+        Assert.Equal(HttpStatusCode.OK, profileStatus);
+        var officerId = profileJson.GetProperty("data").GetProperty("userId").GetInt32();
+
+        var (rejectStatus, rejectJson) = await _client.PatchJsonAsync(
+            $"/api/officer/found-items/{foundId}/reject", new { rejectionNote = "Duplicate or invalid report." }, officer);
+        Assert.Equal(HttpStatusCode.OK, rejectStatus);
+        Assert.Equal("Rejected", rejectJson.GetProperty("data").GetProperty("status").GetString());
+        Assert.Equal("Duplicate or invalid report.", rejectJson.GetProperty("data").GetProperty("rejectionNote").GetString());
+        Assert.Equal(officerId, rejectJson.GetProperty("data").GetProperty("checkedByUserId").GetInt32());
+        Assert.NotEqual(System.Text.Json.JsonValueKind.Null, rejectJson.GetProperty("data").GetProperty("checkedAt").ValueKind);
+
+        var (searchStatus, searchJson) = await _client.GetJsonAsync("/api/found-items?keyword=US07%20reject%20check", campusUser);
+        Assert.Equal(HttpStatusCode.OK, searchStatus);
+        Assert.DoesNotContain(searchJson.GetProperty("data").GetProperty("items").EnumerateArray(), item =>
+            item.GetProperty("foundItemId").GetInt32() == foundId);
+        var (detailStatus, _) = await _client.GetJsonAsync($"/api/found-items/{foundId}", campusUser);
+        Assert.Equal(HttpStatusCode.NotFound, detailStatus);
+    }
+
+    [Fact]
+    public async Task US07_AC3_VerifyingWithoutStorageLocationCodeIsRejected()
+    {
+        var admin = await _client.LoginAdminAsync();
+        var officer = await _client.LoginOfficerAsync();
+        var reporter = await _client.LoginChaltuAsync();
+        var categoryId = await _client.GetCategoryIdAsync(admin);
+        var locationId = await _client.GetLocationIdAsync(admin);
+        var (foundId, _) = await _client.CreateFoundItemAsync(reporter, categoryId, locationId, "US07 missing bin code");
+
+        var (status, json) = await _client.PatchJsonAsync(
+            $"/api/officer/found-items/{foundId}/verify", new { storageBinCode = "   " }, officer);
+        Assert.Equal(HttpStatusCode.BadRequest, status);
+        Assert.Equal("Storage location code is required.", json.GetProperty("message").GetString());
+        var (pendingStatus, pendingJson) = await _client.GetJsonAsync("/api/officer/found-items/pending", officer);
+        Assert.Equal(HttpStatusCode.OK, pendingStatus);
+        Assert.Contains(pendingJson.GetProperty("data").EnumerateArray(),
+            item => item.GetProperty("foundItemId").GetInt32() == foundId);
+    }
+
+    [Fact]
     public async Task US08_AC1_SuggestedMatchesPrioritizeSameLocationAndNearbyDates()
     {
         var admin = await _client.LoginAdminAsync();
@@ -128,6 +207,19 @@ public class OfficerWorkflowTests : IClassFixture<ApiFactory>
         Assert.Equal(matchId, matchedReport.GetProperty("matchId").GetInt32());
         Assert.Contains("potential match", matchedReport.GetProperty("matchNotice").GetString()!, StringComparison.OrdinalIgnoreCase);
 
+        var blockedEdit = new
+        {
+            title = "Cannot edit matched report", categoryId, locationId,
+            dateLost = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-1)).ToString("yyyy-MM-dd"),
+            description = "This matched report must remain unchanged."
+        };
+        var (matchedEditStatus, matchedEditJson) = await _client.PutJsonAsync($"/api/lost-reports/{lostId}", blockedEdit, abebe);
+        Assert.Equal(HttpStatusCode.Conflict, matchedEditStatus);
+        Assert.Equal("Matched or resolved reports cannot be modified.", matchedEditJson.GetProperty("message").GetString());
+        var (matchedCancelStatus, matchedCancelJson) = await _client.PatchJsonAsync($"/api/lost-reports/{lostId}/cancel", null, abebe);
+        Assert.Equal(HttpStatusCode.Conflict, matchedCancelStatus);
+        Assert.Equal("Matched or resolved reports cannot be modified.", matchedCancelJson.GetProperty("message").GetString());
+
         var (dupMatchStatus, _) = await _client.PostJsonAsync("/api/officer/matches", matchBody, officer);
         Assert.Equal(HttpStatusCode.Conflict, dupMatchStatus);
 
@@ -234,6 +326,12 @@ public class OfficerWorkflowTests : IClassFixture<ApiFactory>
             handoverData.GetProperty("handedByUserId").GetInt32());
         Assert.Equal("Campus ID", handoverData.GetProperty("idDocumentType").GetString());
         Assert.NotEqual(System.Text.Json.JsonValueKind.Null, handoverData.GetProperty("handedOverAt").ValueKind);
+        var (resolvedEditStatus, resolvedEditJson) = await _client.PutJsonAsync($"/api/lost-reports/{lostId}", blockedEdit, abebe);
+        Assert.Equal(HttpStatusCode.Conflict, resolvedEditStatus);
+        Assert.Equal("Matched or resolved reports cannot be modified.", resolvedEditJson.GetProperty("message").GetString());
+        var (resolvedCancelStatus, resolvedCancelJson) = await _client.PatchJsonAsync($"/api/lost-reports/{lostId}/cancel", null, abebe);
+        Assert.Equal(HttpStatusCode.Conflict, resolvedCancelStatus);
+        Assert.Equal("Matched or resolved reports cannot be modified.", resolvedCancelJson.GetProperty("message").GetString());
         var handoverId = handoverData.GetProperty("handoverId").GetInt32();
         Assert.Equal("****3/15", handoverData.GetProperty("idDocumentNumberMasked").GetString());
         Assert.Equal("Found Laptop", handoverData.GetProperty("foundItemTitle").GetString());
