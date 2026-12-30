@@ -6,7 +6,8 @@
 **Baseline Documents:** `miniSRS_group20.pdf` (14 User Stories) · `Group20_Deliverable2.pdf` (Microsoft SQL Server, 9 Tables, 3NF)  
 **Live Docs:** `/swagger` (enabled in Development once `backend/` is running; mirrors this contract)  
 **Module Guide:** [`backend-modules.md`](./backend-modules.md) (how each backend module/feature works)  
-**Latest Backend Update (2026-12-28):** [`backend-update-2026-12-28.md`](./backend-update-2026-12-28.md) (what changed, frontend apply checklist, and what is NOT implemented yet)
+**Latest Backend Update (2026-12-30):** [`backend-update-2026-12-30.md`](./backend-update-2026-12-30.md) (current US-08 through US-14 integration notes and verification)
+**US-08 to US-14 test cases:** [`us-08-us-14-acceptance-tests.md`](./us-08-us-14-acceptance-tests.md) (matching, claims, handovers, dashboard, admin, and reports)
 
 > **Rule:** Neither team silently changes an agreed endpoint, field name, status string, or error format. Any change requires approval from both Yihune and Nedhi and an update to this file first.
 
