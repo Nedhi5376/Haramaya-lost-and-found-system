@@ -128,7 +128,7 @@ public class P0FixesTests : IClassFixture<ApiFactory>
     }
 
     [Fact]
-    public async Task US13_AC1_RoleAndAccountStatusChangesTakeEffectImmediately()
+    public async Task TokenRevalidation_DeactivationAndRoleChangeTakeEffectImmediately()
     {
         var admin = await _client.LoginAdminAsync();
 

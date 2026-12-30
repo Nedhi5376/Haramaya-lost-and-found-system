@@ -1,7 +1,6 @@
 using LostAndFound.Api.DTOs.Common;
 using LostAndFound.Api.DTOs.Officer;
 using LostAndFound.Api.Helpers;
-using LostAndFound.Api.Middleware;
 using LostAndFound.Api.Services.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -77,7 +76,6 @@ public class OfficerController : ControllerBase
     /// </summary>
     /// <remarks>Requires a storageBinCode. Only items in "Pending Verification" can be verified.</remarks>
     [HttpPatch("found-items/{id:int}/verify")]
-    [AuditActionFilter("Verify", "FoundItem")]
     [ProducesResponseType(typeof(ApiResponse<VerifyFoundItemResponseDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status401Unauthorized)]
@@ -95,7 +93,6 @@ public class OfficerController : ControllerBase
     /// </summary>
     /// <remarks>Requires a rejectionNote. Only items in "Pending Verification" can be rejected.</remarks>
     [HttpPatch("found-items/{id:int}/reject")]
-    [AuditActionFilter("Reject", "FoundItem")]
     [ProducesResponseType(typeof(ApiResponse<RejectFoundItemResponseDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status401Unauthorized)]
@@ -129,7 +126,6 @@ public class OfficerController : ControllerBase
     /// </summary>
     /// <remarks>Sets the lost report status to "Matched". Both records must be unmatched.</remarks>
     [HttpPost("matches")]
-    [AuditActionFilter("ConfirmMatch", "Match")]
     [ProducesResponseType(typeof(ApiResponse<MatchResponseDto>), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status401Unauthorized)]
@@ -207,7 +203,6 @@ public class OfficerController : ControllerBase
     /// </summary>
     /// <remarks>Marks the item "Claimed" and auto-rejects all other pending claims for that item.</remarks>
     [HttpPatch("claims/{id:int}/approve")]
-    [AuditActionFilter("Approve", "Claim")]
     [ProducesResponseType(typeof(ApiResponse<ApproveClaimResponseDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status403Forbidden)]
@@ -223,7 +218,6 @@ public class OfficerController : ControllerBase
     /// US-10: Reject a pending claim with a reason.
     /// </summary>
     [HttpPatch("claims/{id:int}/reject")]
-    [AuditActionFilter("Reject", "Claim")]
     [ProducesResponseType(typeof(ApiResponse<RejectClaimResponseDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status401Unauthorized)]
@@ -241,7 +235,6 @@ public class OfficerController : ControllerBase
     /// </summary>
     /// <remarks>Marks the found item "Returned" and, if matched, resolves the linked lost report. Returns the full receipt (ID document number masked).</remarks>
     [HttpPost("handovers")]
-    [AuditActionFilter("RecordHandover", "Handover")]
     [ProducesResponseType(typeof(ApiResponse<HandoverResponseDto>), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status401Unauthorized)]

@@ -3,9 +3,9 @@
 **Project:** Haramaya University — Lost & Found Item Management System (Group 20)  
 **Scope:** `backend/src/LostAndFound.Api` compared against `docs/api-contract.md`, `backend/README.md`, `docs/backend-modules.md`, and the frontend branch (`origin/frontend`).  
 **Date:** 2026-12-28  
-**Status:** Backend hardening and audit/notification work is build/test verified: all 49 tests pass (36 HTTP integration tests and 13 direct service tests). The original 9-table baseline has been extended by two tables.
+**Status:** Module-by-module review + P0/P1 fixes implemented. `dotnet build`: **0 warnings / 0 errors**; `dotnet test`: **34/34 passed**; Swagger exposes **50 operations**.
 
-> **Summary:** The original 9-table baseline now has `AuditEvents` and `Notifications` tables through an EF migration. Audit writes cover selected successful mutations; notifications cover claim and officer workflow events. Remaining work includes audit old/new snapshots, email/SMS, exports, unmatch, found photos, and other backlog items listed below.
+> **Summary:** All 14 user stories remain implemented on the original 9-table schema (no migration/status changes). This pass closed the critical integration and security gaps: reference-data read endpoints, date/id validation, live token revalidation, detail/list/inventory/match/approved-claim/handover endpoints, matched-item reservation, pending found edit/withdraw, claim withdrawal, handover receipts with masked IDs, upload magic-byte checks, pagination metadata, and admin user creation/reset/roles. Remaining items are mostly product-completeness/hardening backlog (audit log, notifications, exports, unmatch, found photos, rate limiting) and are listed below with clear status.
 
 ---
 
@@ -158,17 +158,17 @@
 
 | Area | Remaining Gap | Action / Status |
 | :--- | :--- | :--- |
-| **Database baseline** | Runtime SQLite vs root README/Deliverable 2 SQL Server | Deployment decision pending; SQLite migration now extends the local schema from 9 to 11 tables |
-| **Notifications** | In-app list/unread/mark-read and claim/officer event creation implemented; no email/SMS | Add delivery integration if required; frontend can use live endpoints |
-| **Audit log** | Admin query and successful mutation events implemented; old/new value snapshots are not captured | Expand event coverage and capture safe change summaries if required |
-| **Uploads** | `/uploads` remains public; lost-report photo replace/remove now validates signatures and cleans up replaced/removed managed files; no found photos or AV scanning | Authenticated download and found-item photo support remain open |
-| **Rate limiting / abuse** | Production per-IP limits cover login/registration (30/min), submissions (10/min), and admin writes (20/min); Development limits are permissive; persistent account lockout is not implemented | Review proxy/IP configuration and pursue account lockout with an approved schema migration |
-| **CORS / transport** | Origin allowlist is configurable and empty by default; HTTPS/HSTS is opt-in via `Https:Enabled`; security headers are added (CSP outside Development) | Configure production frontend origins and enable HTTPS at deployment |
-| **Observability** | `/health`, `/health/live`, `/health/ready`, built-in JSON console logging, and `X-Correlation-Id` are implemented; no metrics | Add metrics if operationally required |
+| **Database baseline** | Runtime SQLite vs root README/Deliverable 2 SQL Server | Deployment decision pending; docs note SQLite local; keep 9-table baseline |
+| **Notifications** | No table/endpoint/email/SMS; frontend bell + mock notices | P1: add notifications module/contract or keep UI clearly marked mock |
+| **Audit log** | No audit table/endpoint; frontend Admin AuditLog screen | P1: add audit module (would add table → schema change needs approval) |
+| **Uploads** | `/uploads` public, no cleanup/AV, no found photos, no photo edit | Harden with authenticated download/cleanup; found photos & edit are P1 features |
+| **Rate limiting / abuse** | No login/registration/claim/report rate limits or lockout | P2 production hardening |
+| **CORS / transport** | `AllowAnyOrigin`; no HTTPS/HSTS/security headers | Restrict to frontend origin; enforce HTTPS in deployment |
+| **Observability** | Console logging only; no health endpoint/metrics/correlation IDs | Add `/health`, structured logs |
 | **Report features** | No exports/trends/detailed reports | P1 product feature |
 | **Unmatch / lifecycle reversals** | No unmatch, reject reopen, report restore | Confirm with SRS before contract change |
 | **Concurrency** | SQLite serializes writes; no explicit optimistic concurrency tokens on report/claim edits | Monitor; add tokens if moving to SQL Server |
-| **CI/testing** | 49 tests verify current backend (36 HTTP integration + 13 direct service tests); no CI workflow | CI intentionally left unimplemented; expand edge-case coverage as new stories are reviewed |
+| **CI/testing** | 34 integration tests pass; no unit tests or CI workflow | Add `.github/workflows` (`dotnet build`, `dotnet test`) + unit tests |
 | **Frontend alignment** | Frontend still on mock API for many screens; status/field mismatches (e.g., mock `LF-`/`FF-` vs `LR-`/`FI-`, `Completed` vs `isHandedOver`) | Use `docs/api-contract.md` §6 Frontend Integration Notes; approve changes with Nedhi before merging |
 
 ---
@@ -176,9 +176,9 @@
 ## 3. Prioritized Remaining Backlog
 
 ### P1 — Product Completeness
-1. **Audit log completeness** — add safe old/new change snapshots and test all remaining mutation routes.
-2. **Notification delivery** — email/SMS and further event coverage if needed.
-3. **Found-item photos** + orphan cleanup/authenticated download.
+1. **Audit log module** (`AuditEvents` table + admin query) — requires schema/contract approval; writes for report/intake/match/claim/handover/account events.
+2. **Notifications module** (`Notifications` table + `GET /api/notifications`, mark read) — creation on claim/match/review/handover/rejection; optional email/SMS.
+3. **Found-item photos** + **lost-report photo replace/remove on edit** + orphan cleanup/authenticated download.
 4. **Officer intake metadata edit** (private details, received date/time/place) and **revert/reopen rejected** flow.
 5. **Match unmatch/rematch** with audit trail and notification to lost-report owner.
 6. **Report expansion/export**: CSV/PDF, monthly trends, status/claim/officer breakdowns, DB-side aggregation.
@@ -189,7 +189,7 @@
 9. Rate limiting, account lockout, refresh tokens/revocation, logout; restrict CORS; HTTPS/HSTS/security headers; security headers middleware.
 10. Password force-change for seeded/administrator-set passwords; optional email verification/forgot-password.
 11. Encrypt/protect stored handover ID numbers; retention/cleanup policy.
-12. Health checks, structured logging/correlation IDs, metrics; CI workflow intentionally deferred; unit tests for service edge cases.
+12. Health checks, structured logging/correlation IDs, metrics; CI workflow with build/test; unit tests for service edge cases.
 13. Timezone policy (UTC vs Addis Ababa) for date-only validations/reports; keyword search behavior for non-ASCII languages.
 14. SQL Server deployment path/migration decision; align root README baseline.
 
@@ -198,8 +198,8 @@
 ## 4. Verification Snapshot
 
 - `dotnet build` (backend solution): **0 warnings, 0 errors**.
-- `dotnet test`: **49 passed, 0 failed** (36 HTTP integration + 13 direct service tests).
-- Swagger `/swagger/v1/swagger.json`: current endpoints expose request/response schemas and `**Access:**` descriptions.
+- `dotnet test`: **34 passed, 0 failed** (13s), isolated temp SQLite DB per test class.
+- Swagger `/swagger/v1/swagger.json`: **50 operations**, new endpoints present, `**Access:**` descriptions injected.
 - Verified runtime behaviors (see `P0FixesTests`, `OfficerWorkflowTests`, `AuthTests`, `ReportingTests`, `AdminAndReportsTests`):
   - Reference endpoints require auth and exclude inactive rows.
   - Missing dates/zero ids return `400` validation envelope.

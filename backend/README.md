@@ -10,7 +10,7 @@
 
 *Layered REST API for the Haramaya University — Lost and Found Item Management System.*
 
-[Root README](../README.md) · [API Contract](../docs/api-contract.md) · [Backend Modules Guide](../docs/backend-modules.md) · [Latest Backend Update](../docs/backend-update-2026-12-30.md) · [Gap Analysis](../docs/gap-analysis.md) · [Demo Data](../docs/demo-data.md) · [Git Workflow](../docs/contributing.md)
+[Root README](../README.md) · [API Contract](../docs/api-contract.md) · [Backend Modules Guide](../docs/backend-modules.md) · [Latest Backend Update](../docs/backend-update-2026-12-28.md) · [Gap Analysis](../docs/gap-analysis.md) · [Demo Data](../docs/demo-data.md) · [Git Workflow](../docs/contributing.md)
 
 </div>
 
@@ -18,7 +18,7 @@
 
 ## 📌 Overview
 
-This folder contains the ASP.NET Core Web API implementing **US-01 through US-14** for the Lost and Found Item Management System, backed by **SQLite** for local development. Deliverable 2 is the original nine-relation SQL Server logical schema; the runtime adds audit/notification tables, and SQL Server deployment migrations are not yet implemented.
+This folder contains the complete ASP.NET Core Web API implementing **US-01 through US-14** for the Lost and Found Item Management System, backed by **SQLite** for local development (Deliverable 2 defines the equivalent SQL Server schema).
 
 - **Layered Architecture:** `Middleware` → `Controllers` → `Services` (`Interfaces` + Implementations) → `Data` / `Models`
 - **9 Normalized Tables (3NF):** 16 foreign keys with `ON DELETE NO ACTION`, `CHECK` constraints, and filtered unique indexes
@@ -34,7 +34,7 @@ This folder contains the ASP.NET Core Web API implementing **US-01 through US-14
 | :--- | :--- |
 | **API Contract** | [`docs/api-contract.md`](../docs/api-contract.md) — exact routes, roles, status codes, DTO fields, `camelCase` JSON envelopes |
 | **Module & Operation Guide** | [`docs/backend-modules.md`](../docs/backend-modules.md) — how each module/feature works, business rules, status flows, and verification notes |
-| **Latest Backend Update** | [`docs/backend-update-2026-12-30.md`](../docs/backend-update-2026-12-30.md) — current roles, endpoints, frontend integration notes, and verification |
+| **Latest Backend Update** | [`docs/backend-update-2026-12-28.md`](../docs/backend-update-2026-12-28.md) — what changed today, frontend apply checklist, and explicit NOT-implemented list |
 | **Gap Analysis & Backlog** | [`docs/gap-analysis.md`](../docs/gap-analysis.md) — module-by-module audit, what is fixed vs. deferred, remaining risks |
 | **Live Swagger** | `/swagger` (Development) — every endpoint lists summary, `**Access:**` role note, request schema, and all response codes |
 | **Demo Data** | [`docs/demo-data.md`](../docs/demo-data.md) — seeded accounts, categories, locations, and sample records |
@@ -100,9 +100,9 @@ This folder contains the ASP.NET Core Web API implementing **US-01 through US-14
 | US-02 | `POST /api/auth/login` | Public |
 | — | `GET/PATCH /api/auth/me` · `POST /api/auth/change-password` | Any authenticated role |
 | — | `GET /api/reference/categories` · `GET /api/reference/locations` | Any authenticated role |
-| US-03 | `POST /api/lost-reports` (multipart/form-data) | Campus User only |
-| US-04 | `POST /api/found-items` | Campus User only |
-| US-05 | `GET /api/lost-reports` · `GET/PUT /api/lost-reports/{id}` · `PATCH /api/lost-reports/{id}/cancel` | Campus User — owner only |
+| US-03 | `POST /api/lost-reports` (multipart/form-data) | Authenticated (any role) |
+| US-04 | `POST /api/found-items` | Authenticated (any role) |
+| US-05 | `GET /api/lost-reports` · `GET/PUT /api/lost-reports/{id}` · `PATCH /api/lost-reports/{id}/cancel` | Authenticated — owner only |
 | US-06 | `GET /api/found-items` · `GET /api/found-items/{id}` | Authenticated (any role) |
 | — | `PUT/DELETE /api/found-items/{id}` | Authenticated reporter — `Pending Verification` only |
 | US-07 | `GET /api/officer/found-items/pending` · `GET /api/officer/found-items` · `GET /api/officer/found-items/{id}` · `PATCH .../verify` · `PATCH .../reject` | Lost & Found Officer |
@@ -135,7 +135,7 @@ This folder contains the ASP.NET Core Web API implementing **US-01 through US-14
 backend/
 ├── LostAndFound.sln
 ├── database/
-│   └── 01_initial_migration.sql          # Initial SQLite schema snapshot; current schema is maintained by EF migrations
+│   └── 01_initial_migration.sql          # Raw SQLite schema snapshot (mirrors EF migration)
 ├── src/
 │   └── LostAndFound.Api/
 │       ├── Controllers/                  # HTTP endpoints only (no business logic)
@@ -152,7 +152,7 @@ backend/
 │       │   └── ReportsController.cs      # US-14
 │       │
 │       ├── Data/                         # Database setup & migrations
-│       │   ├── AppDbContext.cs           # 11 runtime tables, 18 FKs, CHECKs, filtered unique indexes
+│       │   ├── AppDbContext.cs           # 9 DbSets, 16 FKs, CHECKs, filtered unique indexes
 │       │   ├── SeedData.cs               # Auto-migrates, seeds 3 Roles + default Admin
 │       │   ├── DemoDataSeeder.cs         # Development-only idempotent demo data
 │       │   └── Migrations/               # EF Core generated migration

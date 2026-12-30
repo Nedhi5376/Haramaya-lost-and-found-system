@@ -4,7 +4,6 @@ using LostAndFound.Api.Helpers;
 using LostAndFound.Api.Services.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.RateLimiting;
 
 namespace LostAndFound.Api.Controllers;
 
@@ -24,7 +23,6 @@ public class AuthController : ControllerBase
     /// </summary>
     /// <remarks>Always creates a "Campus User" role account. Email is normalized to lowercase.</remarks>
     [HttpPost("register")]
-    [EnableRateLimiting("auth")]
     [ProducesResponseType(typeof(ApiResponse<UserSummaryDto>), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status409Conflict)]
@@ -40,7 +38,6 @@ public class AuthController : ControllerBase
     /// </summary>
     /// <remarks>Use the returned token in Swagger's Authorize button or as "Authorization: Bearer &lt;token&gt;". Tokens are checked against the live user account and role on every request.</remarks>
     [HttpPost("login")]
-    [EnableRateLimiting("auth")]
     [ProducesResponseType(typeof(ApiResponse<LoginResponseDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status401Unauthorized)]
