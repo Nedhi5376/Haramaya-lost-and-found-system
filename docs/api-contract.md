@@ -10,6 +10,7 @@
 **US-01 / US-02 test cases:** [`us-01-us-02-acceptance-tests.md`](./us-01-us-02-acceptance-tests.md) (criterion-by-criterion backend tests and frontend-only checks)
 **US-03 to US-05 test cases:** [`us-03-us-05-acceptance-tests.md`](./us-03-us-05-acceptance-tests.md) (reporting, photo, ownership, and status behavior)
 **US-06 / US-07 test cases:** [`us-06-us-07-acceptance-tests.md`](./us-06-us-07-acceptance-tests.md) (search filters, privacy, empty results, and officer verification)
+**US-08 to US-14 test cases:** [`us-08-us-14-acceptance-tests.md`](./us-08-us-14-acceptance-tests.md) (matching, claims, handovers, dashboard, admin, and reports)
 
 > **Rule:** Neither team silently changes an agreed endpoint, field name, status string, or error format. Any change requires approval from both Yihune and Nedhi and an update to this file first.
 
