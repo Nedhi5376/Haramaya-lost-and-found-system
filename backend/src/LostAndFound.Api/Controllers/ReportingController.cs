@@ -1,9 +1,11 @@
 using LostAndFound.Api.DTOs.Common;
 using LostAndFound.Api.DTOs.Reporting;
 using LostAndFound.Api.Helpers;
+using LostAndFound.Api.Middleware;
 using LostAndFound.Api.Services.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace LostAndFound.Api.Controllers;
 
@@ -11,7 +13,7 @@ namespace LostAndFound.Api.Controllers;
 /// US-03 and US-04: create lost reports and found item reports.
 /// </summary>
 [ApiController]
-[Authorize]
+[Authorize(Roles = "Campus User")]
 public class ReportingController : ControllerBase
 {
     private readonly IReportingService _reportingService;
@@ -24,6 +26,8 @@ public class ReportingController : ControllerBase
     /// </summary>
     /// <remarks>Uses multipart/form-data. Photo must be image/jpeg or image/png and at most 2097152 bytes.</remarks>
     [HttpPost("api/lost-reports")]
+    [AuditActionFilter("Create", "LostReport")]
+    [EnableRateLimiting("submissions")]
     [Consumes("multipart/form-data")]
     [ProducesResponseType(typeof(ApiResponse<LostReportResponseDto>), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
@@ -41,6 +45,8 @@ public class ReportingController : ControllerBase
     /// </summary>
     /// <remarks>"privateDetails" is stored for officer review and is never returned to campus users.</remarks>
     [HttpPost("api/found-items")]
+    [AuditActionFilter("Create", "FoundItem")]
+    [EnableRateLimiting("submissions")]
     [ProducesResponseType(typeof(ApiResponse<FoundItemResponseDto>), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status401Unauthorized)]

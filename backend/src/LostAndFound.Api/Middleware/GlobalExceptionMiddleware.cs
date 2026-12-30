@@ -23,11 +23,13 @@ public class GlobalExceptionMiddleware
         }
         catch (AppException ex)
         {
+            _logger.LogWarning(ex, "Request failed with application error {StatusCode}", ex.StatusCode);
             await WriteErrorAsync(context, ex.StatusCode, ex.Message, ex.Errors);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Unhandled server exception");
+            _logger.LogError(ex, "Unhandled server exception for {Method} {Path}",
+                context.Request.Method, context.Request.Path);
             await WriteErrorAsync(context, StatusCodes.Status500InternalServerError,
                 "An unexpected error occurred. Please try again later.", null);
         }

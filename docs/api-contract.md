@@ -6,7 +6,11 @@
 **Baseline Documents:** `miniSRS_group20.pdf` (14 User Stories) · `Group20_Deliverable2.pdf` (Microsoft SQL Server, 9 Tables, 3NF)  
 **Live Docs:** `/swagger` (enabled in Development once `backend/` is running; mirrors this contract)  
 **Module Guide:** [`backend-modules.md`](./backend-modules.md) (how each backend module/feature works)  
-**Latest Backend Update (2026-12-28):** [`backend-update-2026-12-28.md`](./backend-update-2026-12-28.md) (what changed, frontend apply checklist, and what is NOT implemented yet)
+**Latest Backend Integration Update (2026-12-30):** [`backend-update-2026-12-30.md`](./backend-update-2026-12-30.md) (current role access, endpoints, response behavior, database status, and verification)
+**US-01 / US-02 test cases:** [`us-01-us-02-acceptance-tests.md`](./us-01-us-02-acceptance-tests.md) (criterion-by-criterion backend tests and frontend-only checks)
+**US-03 to US-05 test cases:** [`us-03-us-05-acceptance-tests.md`](./us-03-us-05-acceptance-tests.md) (reporting, photo, ownership, and status behavior)
+**US-06 / US-07 test cases:** [`us-06-us-07-acceptance-tests.md`](./us-06-us-07-acceptance-tests.md) (search filters, privacy, empty results, and officer verification)
+**US-08 to US-14 test cases:** [`us-08-us-14-acceptance-tests.md`](./us-08-us-14-acceptance-tests.md) (matching, claims, handovers, dashboard, admin, and reports)
 
 > **Rule:** Neither team silently changes an agreed endpoint, field name, status string, or error format. Any change requires approval from both Yihune and Nedhi and an update to this file first.
 
@@ -30,13 +34,13 @@
 * **Pagination Convention (`PagedResult<T>`):** `GET /api/found-items`, `GET /api/lost-reports`, `GET /api/officer/found-items`, `GET /api/officer/matches`, and `GET /api/officer/handovers` return `data = { items, totalCount, page, pageSize, totalPages }`. Query defaults: `page=1`, `pageSize=12`; `page` below `1` is clamped to `1`; `pageSize` below `1` or above `100` is clamped into `1`–`100`. Very large `page` values safely return an empty `items` array.
 * **Masked / Private Data:** `passwordHash` is never returned; `privateDetails` is only returned to `Lost & Found Officer` endpoints; handover responses expose `idDocumentNumberMasked` (never the raw ID number).
 
-> **Implementation note:** Local development runs on **SQLite** (`haramaya_lost_found.db`); the SQL Server schema from Deliverable 2 is the conceptual baseline. The live **Swagger UI** at `/swagger` mirrors this contract for every endpoint, including request bodies, roles, and all success/error status codes.
+> **Implementation note:** Local development runs on **SQLite** (`haramaya_lost_found.db`) with 11 runtime tables. Deliverable 2 describes the original nine-relation logical schema; SQL Server deployment migrations are not implemented. The live **Swagger UI** at `/swagger` mirrors this contract for every endpoint, including request bodies, roles, and all success/error status codes.
 
 ### Route Prefixes by Access Level
 * `/api/auth/*` — Public registration & login; authenticated `me` and password management
 * `/api/reference/*` — Authenticated (any role): read-only active categories and campus locations
-* `/api/lost-reports/*` — Authenticated (any role); list/detail/edit/cancel are owner-only
-* `/api/found-items/*` — Authenticated (any role): `POST` submits a found item report, `GET` searches `Available` items, `PUT`/`DELETE` manage the caller's own `Pending Verification` report
+* `/api/lost-reports/*` — Campus User only; list/detail/edit/cancel are owner-only
+* `/api/found-items/*` — `POST` and `PUT`/`DELETE` pending owner operations require `Campus User`; `GET` search/detail accepts any authenticated role and returns only `Available` items
 * `/api/claims/*` — `Campus User` only (submit/withdraw ownership claim)
 * `/api/my-activity` — Authenticated (any role; returns only the caller's records)
 * `/api/officer/*` — `Lost & Found Officer` only
@@ -161,7 +165,7 @@
 
 ### US-03: Report Lost Item
 * **Method & Endpoint:** `POST /api/lost-reports`
-* **Access:** Authenticated (`Campus User`, `Lost & Found Officer`, `System Administrator`)
+* **Access:** `Campus User` only
 * **Content Type:** `multipart/form-data`
 * **Request Fields:**
   * `title` (string, required, max 100)
@@ -197,7 +201,7 @@
 
 ### US-04: Report Found Item
 * **Method & Endpoint:** `POST /api/found-items`
-* **Access:** Authenticated (any role)
+* **Access:** `Campus User` only
 * **Request JSON:**
 ```json
 {
@@ -235,11 +239,11 @@
 * **Validation & Errors:** `400` model-validation envelope for missing `dateFound`, missing/zero `categoryId`/`locationId`, missing/too-long text · `400` `"Date found cannot be in the future."` · `400` inactive category/location · `404` nonexistent `categoryId` or `locationId` · Item stays hidden from `US-06` public search until verified.
 
 #### Reporter Edit / Withdraw While Pending
-* `PUT /api/found-items/{id}` — authenticated owner only, item must be `Pending Verification`.
+* `PUT /api/found-items/{id}` — `Campus User` owner only, item must be `Pending Verification`.
   * **Request JSON:** same fields as `POST /api/found-items` (`title`, `categoryId`, `locationId`, `dateFound`, `publicDescription`, optional `privateDetails`).
   * **Response (`200 OK`):** `FoundItemResponseDto` (same shape as create, including `categoryName`/`locationName`; `privateDetails` never returned).
   * **Errors:** `400` validation/future date/inactive reference · `401` · `403` not reporter · `404` not found · `409` `"Only found items pending verification can be modified."`
-* `DELETE /api/found-items/{id}` — authenticated owner only, item must be `Pending Verification`; deletes the pending report.
+* `DELETE /api/found-items/{id}` — `Campus User` owner only, item must be `Pending Verification`; deletes the pending report.
   * **Response (`200 OK`):** `{ success: true, message: "Found item report withdrawn.", data: null, errors: null }`.
   * **Errors:** `401` · `403` not reporter · `404` not found · `409` `"Only found items pending verification can be withdrawn."`
 
@@ -248,7 +252,7 @@
 ### US-05: View, Edit or Cancel Lost Report
 #### 0. List / View Own Lost Reports
 * **Method & Endpoint:** `GET /api/lost-reports?status=&page=1&pageSize=12`
-* **Access:** Authenticated (returns only the caller's reports)
+* **Access:** `Campus User` only (returns only the caller's reports)
 * **Query Parameters:** optional `status` (`Open` | `Matched` | `Resolved` | `Cancelled`), `page` (1-based, default 1, values below 1 clamp to 1), `pageSize` (default 12, max 100).
 * **Response (`200 OK`):** `data` is `PagedResult<LostReportDetailDto>`: `{ items, totalCount, page, pageSize, totalPages }`. Each item:
 ```json
@@ -276,7 +280,7 @@
 
 #### 1. Edit Lost Report
 * **Method & Endpoint:** `PUT /api/lost-reports/{id}`
-* **Access:** Authenticated — owner only
+* **Access:** `Campus User` only — owner only
 * **Request JSON:**
 ```json
 {
@@ -308,11 +312,16 @@
   "errors": null
 }
 ```
-* **Validation & Errors:** `400` model validation for missing `dateLost` / zero `categoryId`/`locationId`, missing title/description, title > 100 chars, description > 1000 chars · `400` future `dateLost`, inactive category/location · `401` unauthenticated · `403` not report owner · `404` report/category/location not found · `409` `"Only Open lost reports can be modified."`
+* **Validation & Errors:** `400` model validation for missing `dateLost` / zero `categoryId`/`locationId`, missing title/description, title > 100 chars, description > 1000 chars · `400` future `dateLost`, inactive category/location · `401` unauthenticated · `403` not report owner · `404` report/category/location not found · `409` `"Matched or resolved reports cannot be modified."` when the report is not Open
+
+#### 1a. Replace or Remove Lost Report Photo
+* `PUT /api/lost-reports/{id}/photo` — authenticated report owner; report must be `Open`. Request is `multipart/form-data` with required `photo` (`image/jpeg` or `image/png`, maximum 2 MB); validates file signature and replaces any existing photo. Returns `200` with the updated report response and its new `photoUrl`.
+* `DELETE /api/lost-reports/{id}/photo` — authenticated report owner; report must be `Open`. Clears photo metadata and removes the managed upload file; returns `200` with updated report response and `photoUrl: null`.
+* Both endpoints return `400` for invalid/oversized images, `401` unauthenticated, `403` for another user's report, `404` if missing, or `409` unless the report is `Open`.
 
 #### 2. Cancel Lost Report
 * **Method & Endpoint:** `PATCH /api/lost-reports/{id}/cancel`
-* **Access:** Authenticated — owner only
+* **Access:** `Campus User` only — owner only
 * **Request Body:** *(none)*
 * **Response (`200 OK`):**
 ```json
@@ -326,7 +335,7 @@
   }
 }
 ```
-* **Validation & Errors:** `401` unauthenticated · `403` not report owner · `404` report not found · `409` `"Only Open lost reports can be cancelled."`
+* **Validation & Errors:** `401` unauthenticated · `403` not report owner · `404` report not found · `409` `"Matched or resolved reports cannot be modified."` when the report is not Open
 
 ---
 
@@ -782,7 +791,7 @@ Form options and search filters for Campus Users, Officers, and Administrators. 
 
 ## 6. Frontend Integration Notes (What Changed / How to Wire Live API)
 
-> These additions are backward-compatible for the original baseline routes; existing response fields were only added, not renamed. Review with Frontend Core (Nedhi) and record approval before merging to `frontend`.
+> Current integration contract: response fields were generally extended, and report write access is now limited to the `Campus User` role. Follow the role notes below and in the current [backend integration update](./backend-update-2026-12-30.md) when wiring routes.
 
 ### New / Extended Endpoints to Wire
 | Frontend need | Live endpoint | Notes |
@@ -807,11 +816,22 @@ Form options and search filters for Campus Users, Officers, and Administrators. 
 * **Validation:** dates/ids must be sent explicitly on create/update (`dateLost`, `dateFound`, `categoryId`, `locationId`, etc.); password max 72 chars; phone format is validated; photo upload bytes must be real JPEG/PNG.
 
 ### Still Deferred / Not Yet Implemented (Coordination Required)
-* **Audit log** (`/api/admin/audit`) and **notifications** (`/api/notifications`, email/SMS) do not exist yet — frontend AuditLog/notification-bell screens still need mock data or a new agreed schema (9-table baseline preserved).
-* **Unmatch/revert**, **found-item photos**, **lost-report photo replace/remove on edit**, **officer editing private details/received metadata**, **pending-claim edit (withdraw is implemented)**, **CSV/PDF report export**, **monthly trend/report breakdowns**, and **claim/handover admin exports** remain open (see [`gap-analysis.md`](./gap-analysis.md)).
+* **Audit log** is available at administrator-only `GET /api/audit`; successful write actions on admin users/reference data, reports, claims, officer verification/matching/handover are recorded. The current audit rows record action, entity type/id when available, user, IP, and time; old/new value snapshots are not captured.
+* **Notifications** are available at authenticated `GET /api/notifications`, `GET /api/notifications/unread-count`, and `PATCH /api/notifications/{id}/read` or `/read-all`. Notifications are created on claim and officer workflow events; email/SMS delivery is not implemented.
+* **Unmatch/revert**, **found-item photos**, **officer editing private details/received metadata**, **pending-claim edit (withdraw is implemented)**, **CSV/PDF report export**, **monthly trend/report breakdowns**, and **claim/handover admin exports** remain open (see [`gap-analysis.md`](./gap-analysis.md)).
 * **Upload privacy:** `/uploads/*` is still served as public static files (frontend URLs work unchanged), but it is not authenticated. Treat upload URLs as capability URLs; authenticated download or expiry is a future hardening item.
-* **Rate limiting/lockout**, **refresh-token rotation**, **CORS origin restriction**, **HTTPS/HSTS/security headers**, **structured logging/health checks**, and **CI workflow** remain production-hardening backlog.
-* **Database baseline:** runtime remains SQLite for the demo; root README/Deliverable 2 mention SQL Server. Confirm deployment target before changing provider/migrations.
+* Production rate limits apply to authentication (30/min), report/claim submissions (10/min), and admin writes (20/min) per client IP; account lockout, refresh-token rotation, and CI remain deferred. Configure `Cors:AllowedOrigins` and `Https:Enabled` for deployment. Responses include `X-Correlation-Id` and security headers. Health endpoints are `GET /health`, `/health/live`, and `/health/ready`; they return the standard `ApiResponse` envelope with an HTTP 503 when a selected check is unhealthy.
+
+### Operations and platform endpoints
+
+| Endpoint | Access | Response |
+| --- | --- | --- |
+| `GET /health` | Public | Aggregate health-check results in `ApiResponse<HealthCheckResponseDto>`; 200 when healthy, 503 otherwise. |
+| `GET /health/live` | Public | Liveness checks (JWT configuration by default). |
+| `GET /health/ready` | Public | Readiness checks (database connectivity by default). |
+
+The API accepts `X-Correlation-Id` values containing up to 128 letters, digits, dots, underscores, or hyphens; invalid or absent values are replaced with a generated ID. The response always echoes the effective ID. In production, authentication endpoints are limited to 30 requests per minute per client IP, report and claim submissions to 10 per minute, and admin writes to 20 per minute. Rejected requests return HTTP 429 using the standard response envelope. Limits are permissive in Development. Behind a reverse proxy, configure trusted forwarded headers at deployment so the limiter receives the caller's IP rather than the proxy address.
+* **Database baseline:** the supplied logical schema matches the original nine EF relations and 16 foreign keys. SQLite runtime adds `AuditEvents` and `Notifications` (11 tables, 18 foreign keys) plus workflow/check constraints and filtered unique claim indexes. SQL Server deployment remains unfinished; see the [database comparison](./backend-update-2026-12-30.md#comparison-with-the-supplied-relational-schema).
 
 ### Suggested Frontend Mock-to-Live Checklist
 1. Replace hardcoded reference data with `/api/reference/*`.
@@ -819,4 +839,4 @@ Form options and search filters for Campus Users, Officers, and Administrators. 
 3. Render handed-over claims from `isHandedOver` (and hide pickup fields) rather than adding a new claim status.
 4. Update Show/Receipt screens to use `idDocumentNumberMasked` and `HandoverResponseDto` fields.
 5. Test admin deactivation/demotion flow: old token should be dropped on `401` and re-fetch `/api/auth/me` after a `403`.
-6. Keep the mock store for unimplemented audit/notifications only, and label those screens as planned.
+6. Use `GET /api/audit` for the admin audit screen and `/api/notifications*` for in-app notifications. Keep mocks only for unimplemented features such as email/SMS, exports, unmatch, and found-item photos.
