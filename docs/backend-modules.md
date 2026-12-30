@@ -4,7 +4,7 @@
 **Scope:** Backend (`backend/src/LostAndFound.Api`) — modules, operations, business rules, and how each feature works  
 **Related docs:** [`api-contract.md`](./api-contract.md) (request/response contract) · [`demo-data.md`](./demo-data.md) (seeded accounts/data) · [`../backend/README.md`](../backend/README.md) (setup & structure) · `/swagger` (live OpenAPI in Development)
 
-> **Verification status:** `dotnet test LostAndFound.sln` passed **63 tests** on the current `main` code: 50 HTTP integration tests and 13 direct service tests. Coverage includes role/ownership restrictions, validation, conflicts, error envelopes, core user workflows, reports, audit, and notifications. Swagger lists the generated `/api` operations with access notes and declared response codes; health routes are documented separately in [`api-contract.md`](./api-contract.md). See [`gap-analysis.md`](./gap-analysis.md) for the module-by-module audit and deferred backlog.
+> **Verification status:** `dotnet test LostAndFound.sln` passed **71 tests** on `backend` (`ed3b068`): 58 HTTP integration tests and 13 direct service tests. Coverage includes role/ownership restrictions, validation, conflicts, error envelopes, core user workflows, reports, audit, and notifications. Swagger lists the generated `/api` operations with access notes and declared response codes; health routes are documented separately in [`api-contract.md`](./api-contract.md). See [`gap-analysis.md`](./gap-analysis.md) for the module-by-module audit and deferred backlog.
 
 ---
 
@@ -456,7 +456,7 @@ User 1──* Match (matched by)    User 1──* Handover (handed by)
    - Officer: `officer@haramaya.edu.et` / `Demo@123`
    - Campus Users: `abebe.demo@haramaya.edu.et` / `Demo@123`, `chaltu.demo@haramaya.edu.et` / `Demo@123`
 4. Suggested end-to-end smoke flow: register/login → fetch reference options (`/api/reference/*`) → create lost report (multipart) → create found item → list/detail/edit/cancel lost report → edit/withdraw pending found report → search/detail found items → officer pending queue + inventory/detail → verify/reject → suggestions + confirm match → list/detail matches → submit claim (reserved for matched owner) → list approved claims → approve claim (auto-reject) → reject another claim → handover → list/detail handover receipts → my-activity (post-handover hides pickup fields) → admin users/roles/reference CRUD → summary report → check 401/403 envelopes and live token deactivation/demotion.
-5. **Automated verification:** from `backend/`, run `dotnet test LostAndFound.sln`. Latest run on `main`: **63/63 passed** (50 HTTP integration and 13 direct service tests).
+5. **Automated verification:** from `backend/`, run `dotnet test LostAndFound.sln`. Latest run on `backend` (`ed3b068`): **71/71 passed** (58 HTTP integration and 13 direct service tests).
 
 ---
 
@@ -466,7 +466,7 @@ These are current implementation facts worth knowing before integration/demo; no
 
 | Area | Observation | Impact / Suggestion |
 | :--- | :--- | :--- |
-| Test coverage | `backend/tests/LostAndFound.Tests/` has 63 passing tests: 50 HTTP integration tests plus 13 direct service tests. Coverage includes core workflows, role restrictions, audit, notifications, uploads, and validation. | Expand edge-case coverage for concurrency and upload rollback as stories evolve. |
+| Test coverage | `backend/tests/LostAndFound.Tests/` has 71 passing tests: 58 HTTP integration tests plus 13 direct service tests. Coverage includes core workflows, role restrictions, audit, notifications, uploads, and validation. | Expand edge-case coverage for concurrency and upload rollback as stories evolve. |
 | Reference codes | `ReportingService` retries random 6-digit code generation up to 10 times when a code already exists; a race between check and insert can still hit the unique index. | Collision would surface as `500`; consider retrying on `DbUpdateException` or using a DB sequence. |
 | Claims | Self-claims and non-owner claims on matched items are blocked (`409`); pending claims can be withdrawn. Claimants receive in-app notifications on submit, approve/reject, and handover; officers do not receive a submission notification. No claim editing (withdraw + resubmit instead). | Officer alerts, email/SMS delivery, and further notification events remain open. |
 | Suggested matches | Restricted to unmatched `Available` found items (`409` otherwise). Still ranks only same-category Open reports using location/date; no title/keyword similarity. | Confirm baseline scoring; optional future enhancement to consider title keywords. |

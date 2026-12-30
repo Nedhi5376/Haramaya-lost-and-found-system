@@ -4,7 +4,7 @@
 **Scope:** `backend/src/LostAndFound.Api` compared against `docs/api-contract.md`, `backend/README.md`, `docs/backend-modules.md`, and the frontend branch (`origin/frontend`).  
 **Date:** 2026-12-30
 
-**Status:** Backend hardening and audit/notification work is build/test verified: all 63 tests pass (50 HTTP integration tests and 13 direct service tests). The original 9-table baseline has been extended by `AuditEvents` and `Notifications`.
+**Status:** Backend hardening and audit/notification work is build/test verified: all 71 tests pass (58 HTTP integration tests and 13 direct service tests). The original 9-table baseline has been extended by `AuditEvents` and `Notifications`.
 
 > **Summary:** The original 9-table baseline now has `AuditEvents` and `Notifications` tables through an EF migration. Audit writes cover selected successful mutations; notifications cover claim and officer workflow events. Remaining work includes audit old/new snapshots, email/SMS, exports, unmatch, found photos, and other backlog items listed below.
 
@@ -152,7 +152,7 @@
 - Timezone basis and extreme date ranges not hardened.
 
 ### 2.15 Cross-Cutting / Platform
-**Fixed:** consistent pagination helper on main lists; SQLite UNIQUE detection for new create/update paths; Swagger XML docs + access role notes; startup JWT validation; live token checks; magic-byte uploads; 63 automated tests (50 HTTP integration + 13 direct service tests).
+**Fixed:** consistent pagination helper on main lists; SQLite UNIQUE detection for new create/update paths; Swagger XML docs + access role notes; startup JWT validation; live token checks; magic-byte uploads; 71 automated tests (58 HTTP integration + 13 direct service tests).
 
 **Remaining / Deferred:**
 
@@ -168,7 +168,7 @@
 | **Report features** | No exports/trends/detailed reports | P1 product feature |
 | **Unmatch / lifecycle reversals** | No unmatch, reject reopen, report restore | Confirm with SRS before contract change |
 | **Concurrency** | SQLite serializes writes; no explicit optimistic concurrency tokens on report/claim edits | Monitor; add tokens if moving to SQL Server |
-| **CI/testing** | 63 tests verify current backend (50 HTTP integration + 13 direct service tests); no CI workflow | CI intentionally left unimplemented; expand edge-case coverage as new stories are reviewed |
+| **CI/testing** | 71 tests verify current backend (58 HTTP integration + 13 direct service tests); no CI workflow | CI intentionally left unimplemented; expand edge-case coverage as new stories are reviewed |
 | **Frontend alignment** | Frontend still on mock API for many screens; status/field mismatches (e.g., mock `LF-`/`FF-` vs `LR-`/`FI-`, `Completed` vs `isHandedOver`) | Use `docs/api-contract.md` §6 Frontend Integration Notes; approve changes with Nedhi before merging |
 
 ---
@@ -198,7 +198,7 @@
 ## 4. Verification Snapshot
 
 - `dotnet build` (backend solution): **0 warnings, 0 errors**.
-- `dotnet test`: **63 passed, 0 failed, 0 skipped** (50 HTTP integration + 13 direct service tests) on `main` commit `6e9e273`.
+- `dotnet test`: **71 passed, 0 failed, 0 skipped** (58 HTTP integration + 13 direct service tests) on `backend` (`ed3b068`).
 - Swagger `/swagger/v1/swagger.json`: 57 generated `/api` operations expose schemas and `**Access:**` descriptions. Health routes are documented separately in `api-contract.md` and are not currently in the generated OpenAPI document.
 - Verified runtime behaviors (see `P0FixesTests`, `OfficerWorkflowTests`, `AuthTests`, `ReportingTests`, `AdminAndReportsTests`):
   - Reference endpoints require auth and exclude inactive rows.
